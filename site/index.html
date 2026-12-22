@@ -77,7 +77,8 @@
   </main>
 
   <aside id="lado" hidden>
-    <form id="anotar">
+    <!-- method="dialog" fora de um dialog não vai a lugar nenhum: a página nunca recarrega, nem se o app.js falhar. -->
+    <form id="anotar" method="dialog">
       <h2>Anotar</h2>
       <div id="alvo"><span id="rotulo-alvo"></span><p id="texto-alvo"></p></div>
       <label for="comentario">Seu comentário</label>

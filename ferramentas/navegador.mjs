@@ -50,6 +50,8 @@ await p.getByRole('heading', { name: 'Evento 1' }).waitFor();
 if (modo === 'arquivo') await p.setInputFiles('#arquivo', raiz + 'test/reuniao.wav');
 else await p.click('#nova');
 await p.waitForSelector('#nota:not([hidden])');
+let recargas = 0;
+p.on('load', () => { recargas += 1; });
 await p.screenshot(foto('2-preparando'));
 await p.waitForFunction(() => document.body.dataset.threads, null, { timeout: 70000 });
 console.log('pronto', passou(), 'threads', await p.evaluate(() => document.body.dataset.threads));
@@ -117,6 +119,8 @@ assert.equal(await p.locator('#falas li').nth(1).locator('.nota p').textContent(
 assert.equal(await p.locator('#falas li').last().locator('.nota p').textContent(), 'Marcar na agenda');
 const notas = await p.locator('#anotacoes li').allInnerTexts();
 assert.equal(notas.length, modo === 'arquivo' ? 2 : 3);
+assert.equal(recargas, 0, 'comentar não pode recarregar a página, porque pararia a gravação');
+assert.equal(await p.getAttribute('#anotar', 'method'), 'dialog', 'sem o app.js, o formulário também não pode recarregar');
 const [d] = await Promise.all([p.waitForEvent('download'), p.click('#baixar')]);
 assert.equal(d.suggestedFilename(), 'Local do evento.md');
 await p.waitForTimeout(5000);
