@@ -20,7 +20,7 @@ const passou = () => ((Date.now() - t0) / 1000).toFixed(1);
 
 // ---------- Supabase de mentira ----------
 const EU = '00000000-0000-0000-0000-00000000000a';
-const tabelas = { tilibra_eventos: [], tilibra_reunioes: [], tilibra_falas: [] };
+const tabelas = { tilibra_eventos: [], tilibra_reunioes: [], tilibra_falas: [], tilibra_anotacoes: [] };
 const git = [];
 let foraDoAr = false;
 await contexto.route('https://yhholpjhwvkvmmgewxjz.supabase.co/**', async (rota) => {
@@ -47,6 +47,7 @@ await contexto.route('https://yhholpjhwvkvmmgewxjz.supabase.co/**', async (rota)
     const velha = linhas.find((x) => x.id === l.id);
     if (velha) return Object.assign(velha, l);
     const nova = { id: crypto.randomUUID(), ...l, ...(url.pathname.endsWith('reunioes') && { dono: EU, dono_nome: 'Ana', estado: 'gravando', nomes: {}, duracao: 0, criada_em: new Date().toISOString(), arquivo: null, salva_em: null }) };
+    if (url.pathname.endsWith('anotacoes')) Object.assign(nova, { autor: EU, autor_nome: 'Ana' });
     linhas.push(nova);
     return nova;
   });
@@ -95,7 +96,17 @@ if (modo === 'microfone') {
   foraDoAr = true;
   await p.waitForSelector('#falas li:nth-child(4)', { timeout: 30000 });
   assert.match(await p.textContent('#salvo'), /Sem conexão/);
+  // Começa a escrever, chega outra fala, e o comentário fica na fala em que começou.
+  await p.focus('#comentario');
+  const antes = await p.textContent('#texto-alvo');
+  await p.keyboard.type('Pedir');
+  const quantas = await p.locator('#falas li').count();
+  await p.waitForSelector(`#falas li:nth-child(${quantas + 1})`, { timeout: 30000 });
+  await p.keyboard.type(' orçamento');
   await p.screenshot(foto('3-gravando'));
+  await p.keyboard.press('Enter');
+  assert.equal(await p.locator('#falas li:has(.nota) > div > p').first().textContent(), antes);
+  assert.equal(await p.inputValue('#comentario'), '');
   foraDoAr = false;
   await p.click('#pausar');
   await p.waitForFunction(() => document.querySelector('#estado').textContent === 'Pausada');
@@ -115,6 +126,19 @@ const falas = await ler();
 console.log(falas.join('\n'));
 assert.ok(falas.length >= (modo === 'arquivo' ? 13 : 4), `só ${falas.length} falas`);
 assert.ok(falas.some((f) => f.includes('| Bia |')));
+// Comentário numa fala escolhida e outro na última; apaga um.
+await p.locator('#falas li').nth(1).getByRole('button', { name: 'Comentar' }).click();
+await p.keyboard.type('Ver capacidade');
+await p.keyboard.press('Enter');
+await p.fill('#comentario', 'Marcar na agenda');
+await p.press('#comentario', 'Enter');
+await p.fill('#comentario', 'Errado');
+await p.press('#comentario', 'Enter');
+await p.getByRole('button', { name: 'Apagar a anotação: Errado' }).click();
+assert.equal(await p.locator('#falas li').nth(1).locator('.nota p').textContent(), 'Ver capacidade');
+assert.equal(await p.locator('#falas li').last().locator('.nota p').textContent(), 'Marcar na agenda');
+const notas = await p.locator('#anotacoes li').allInnerTexts();
+assert.equal(notas.length, modo === 'arquivo' ? 2 : 3);
 const [d] = await Promise.all([p.waitForEvent('download'), p.click('#baixar')]);
 assert.equal(d.suggestedFilename(), 'Local do evento.md');
 await p.waitForTimeout(5000);
@@ -125,6 +149,7 @@ await p.screenshot(foto('4-nota'));
 await p.reload();
 await p.waitForSelector('#falas li');
 assert.deepEqual(await ler(), falas);
+assert.deepEqual(await p.locator('#anotacoes li').allInnerTexts(), notas);
 await p.setViewportSize({ width: 390, height: 844 });
 await p.screenshot(foto('5-celular'));
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a página passa da largura do celular');
@@ -135,11 +160,20 @@ await p.setViewportSize({ width: 1360, height: 844 });
 await p.screenshot(foto('7-inicio'));
 // Reunião de outra pessoa: só leitura.
 tabelas.tilibra_reunioes[0].dono = 'outra';
+Object.assign(tabelas.tilibra_anotacoes[0], { autor: 'outra', autor_nome: 'Bruno' });
 await p.reload();
 await p.click('#recentes a');
 await p.waitForSelector('#falas li');
 assert.equal(await p.locator('#falas select').count(), 0);
 assert.ok(await p.evaluate(() => document.querySelector('#titulo').readOnly));
+assert.equal(await p.locator('.nota').count(), notas.length);
+await p.screenshot(foto('8-de-outra-pessoa'));
+await p.check('#so-minhas');
+assert.equal(await p.locator('.nota').count(), notas.length - 1);
+await p.fill('#comentario', 'Eu também posso');
+await p.press('#comentario', 'Enter');
+await p.waitForFunction(() => document.querySelector('#salvo').textContent.startsWith('Salvo'));
+assert.equal(tabelas.tilibra_anotacoes.at(-1).texto, 'Eu também posso');
 assert.ok(await p.locator('#aviso').isHidden(), await p.locator('#aviso').textContent());
 assert.deepEqual(erros, []);
 console.log('tudo certo', passou());

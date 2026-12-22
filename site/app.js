@@ -124,10 +124,88 @@ function cardDaFala(f) {
     } });
   } else quem = el('div', { className: 'quem' });
   f.quem = quem;
-  return el('li', {},
+  f.comentar = el('button', { className: 'texto comentar', onclick: () => {
+    r.alvo = f;
+    mostrarAlvo();
+    $('comentario').focus();
+  } });
+  f.notas = el('div', { className: 'notas' });
+  f.card = el('li', {},
     el('div', { className: 'hora' }, horaMinuto(relogioDe(marcosDe(r), f.inicio)), el('small', { textContent: cronometro(f.inicio) })),
-    el('div', {}, quem, el('p', { textContent: f.texto })));
+    el('div', {}, quem, el('p', { textContent: f.texto })), f.comentar, f.notas);
+  return f.card;
 }
+
+// ---------- anotações ----------
+
+/** Sem escolha, o comentário vai para a última fala. */
+const alvoDe = (r) => r.alvo ?? r.falas?.at(-1);
+
+function mostrarAlvo() {
+  const r = aberta;
+  const alvo = alvoDe(r);
+  $('rotulo-alvo').textContent = !alvo ? 'Aguardando a primeira fala' : `${r.alvo ? 'Na fala' : 'Na última fala'}, ${horaMinuto(relogioDe(marcosDe(r), alvo.inicio))}`;
+  $('texto-alvo').textContent = alvo?.texto ?? 'O comentário fica preso à fala selecionada.';
+  for (const f of r.falas ?? []) {
+    f.card.classList.toggle('alvo', f === alvo);
+    f.comentar.textContent = f === alvo ? 'Selecionada' : 'Comentar';
+    f.comentar.ariaPressed = String(f === alvo);
+  }
+}
+
+function guardarAnotacao(r, a, apagada = false) {
+  fila.por('tilibra_anotacoes', { id: a.id, reuniao_id: r.id, fala_id: a.fala_id, texto: a.texto, criada_em: a.criada_em, apagada });
+  if (r === ativa) r.mudou = true;
+  else gitDepois(r);
+}
+
+function mostrarAnotacoes() {
+  const r = aberta;
+  $('bloco-anotacoes').hidden = !r.anotacoes.length;
+  $('filtro').hidden = r.anotacoes.every((a) => a.autor === eu.id) || r.anotacoes.every((a) => a.autor !== eu.id);
+  const visiveis = r.anotacoes.filter((a) => a.autor === eu.id || $('filtro').hidden || !$('so-minhas').checked);
+  const daFala = Map.groupBy(visiveis, (a) => a.fala_id);
+  for (const f of r.falas) {
+    f.notas.replaceChildren(...(daFala.get(f.id) ?? []).map((a) => el('div', { className: 'nota' },
+      el('small', { textContent: a.autor === eu.id ? 'Minha anotação' : a.autor_nome }), el('p', { textContent: a.texto }),
+      ...(a.autor === eu.id ? [el('button', { className: 'texto', textContent: 'Apagar', ariaLabel: `Apagar a anotação: ${a.texto}`, onclick: () => {
+        r.anotacoes = r.anotacoes.filter((x) => x !== a);
+        guardarAnotacao(r, a, true);
+        mostrarAnotacoes();
+      } })] : []))));
+  }
+  $('anotacoes').replaceChildren(...r.falas.flatMap((f) => (daFala.get(f.id) ?? []).map((a) => el('li', {},
+    el('button', { className: 'texto', onclick: () => f.card.scrollIntoView({ block: 'center', behavior: 'smooth' }) },
+      el('span', { className: 'hora', textContent: horaMinuto(relogioDe(marcosDe(r), f.inicio)) }),
+      el('span', {}, ...(a.autor === eu.id ? [] : [el('small', { textContent: a.autor_nome })]), a.texto))))));
+}
+$('so-minhas').addEventListener('change', mostrarAnotacoes);
+
+$('comentario').addEventListener('input', () => {
+  // Começou a escrever: o comentário fica nesta fala, mesmo que outras cheguem.
+  const r = aberta;
+  if (!r.rascunho && !r.alvo) { r.alvo = alvoDe(r); r.alvoAutomatico = true; }
+  r.rascunho = $('comentario').value;
+  if (!r.rascunho && r.alvoAutomatico) r.alvo = null;
+  if (!r.rascunho) r.alvoAutomatico = false;
+  mostrarAlvo();
+});
+$('comentario').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  const r = aberta;
+  const alvo = alvoDe(r);
+  const texto = $('comentario').value.trim();
+  if (!texto || !alvo) return;
+  const a = { id: crypto.randomUUID(), fala_id: alvo.id, autor: eu.id, autor_nome: eu.nome, texto, criada_em: new Date().toISOString() };
+  r.anotacoes.push(a);
+  guardarAnotacao(r, a);
+  $('comentario').value = r.rascunho = '';
+  r.alvo = null;
+  r.alvoAutomatico = false;
+  mostrarAnotacoes();
+  mostrarAlvo();
+});
 
 function mostrarPessoas() {
   const r = aberta;
@@ -199,10 +277,14 @@ async function abrir(r) {
   $('falas').replaceChildren();
   $('vozes').replaceChildren();
   $('sem-vozes').hidden = true;
+  $('comentario').value = r.rascunho ?? '';
+  $('comentario').disabled = !r.falas;
+  $('bloco-anotacoes').hidden = true;
   mostrarEstado();
   if (!r.falas || (r !== ativa && !fila.pendentes)) {
     try {
-      r.falas = await banco.listarFalas(r.id);
+      const [falas, anotacoes] = await Promise.all([banco.listarFalas(r.id), banco.listarAnotacoes(r.id)]);
+      Object.assign(r, { falas, anotacoes, alvo: falas.find((f) => f.id === r.alvo?.id) ?? null });
     } catch {
       if (!r.falas) {
         if (aberta === r) avisar('Não consegui abrir esta reunião. Confira a internet e clique nela de novo.');
@@ -211,8 +293,11 @@ async function abrir(r) {
     }
     if (aberta !== r) return;
   }
+  $('comentario').disabled = false;
   $('falas').replaceChildren(...r.falas.map(cardDaFala));
   mostrarPessoas();
+  mostrarAnotacoes();
+  mostrarAlvo();
   mostrarEstado();
 }
 
@@ -248,7 +333,7 @@ $('titulo').addEventListener('change', async () => {
 
 $('baixar').addEventListener('click', () => {
   const r = aberta;
-  const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes });
+  const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes, anotacoes: r.anotacoes });
   const a = el('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `${r.nome}.md` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -316,6 +401,7 @@ const gravador = new Gravador({
     $('falas').append(cardDaFala(f));
     $('vazio').hidden = true;
     mostrarPessoas();
+    mostrarAlvo();
     if (noFim) rolagem.scrollTop = rolagem.scrollHeight;
   },
   perdido: (inicio) => avisar(`Não consegui transcrever um trecho perto de ${cronometro(inicio)}. O resto continua normal.`),
@@ -396,7 +482,7 @@ async function comecar(evento_id, arquivo = null) {
       }
     }
     // O microfone vem antes da nota: assim nada do começo se perde e, se ele falhar, não sobra nota vazia.
-    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [] };
+    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [], anotacoes: [] };
     ativa = r;
     fase = arquivo ? 'terminando' : 'gravando';
     if (!arquivo) {
@@ -501,7 +587,7 @@ async function iniciar() {
   sessionStorage.removeItem('tilibra-destino');
   if (location.search || destino) history.replaceState(null, '', location.pathname + (destino ?? location.hash));
 
-  fila = new Fila({ usuario: eu.id, tabelas: ['tilibra_reunioes', 'tilibra_falas'], enviar: banco.enviar, aoMudar: mostrarSalvo });
+  fila = new Fila({ usuario: eu.id, tabelas: ['tilibra_reunioes', 'tilibra_falas', 'tilibra_anotacoes'], enviar: banco.enviar, aoMudar: mostrarSalvo });
   window.addEventListener('online', () => fila.esvaziar());
   await fila.esvaziar();
   try {

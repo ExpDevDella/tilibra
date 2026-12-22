@@ -22,8 +22,8 @@ export function relogioDe(marcos, segundos) {
   return new Date(m.relogio + (segundos - m.audio) * 1000);
 }
 
-/** Texto do arquivo .md. falas: [{ inicio, texto, pessoa }]; nomes: { "0": "Ana" }. */
-export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes }) {
+/** Texto do arquivo .md. falas: [{ id, inicio, texto, pessoa }]; nomes: { "0": "Ana" }; anotacoes: [{ fala_id, autor_nome, texto }]. */
+export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes, anotacoes = [] }) {
   const d = new Date(marcos[0].relogio);
   const texto = (s) => JSON.stringify(s);
   const nomes = [...new Set(falas.map((f) => nomeDaVoz(vozes, f.pessoa)))];
@@ -36,6 +36,10 @@ export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes }) {
     `pessoas: [${nomes.map(texto).join(', ')}]`,
     '---',
   ].join('\n');
-  const corpo = falas.map((f) => `**${horaMinuto(relogioDe(marcos, f.inicio))}** \`${cronometro(f.inicio)}\` **${nomeDaVoz(vozes, f.pessoa)}:** ${f.texto}`);
+  const daFala = Map.groupBy(anotacoes, (a) => a.fala_id);
+  const corpo = falas.flatMap((f) => [
+    `**${horaMinuto(relogioDe(marcos, f.inicio))}** \`${cronometro(f.inicio)}\` **${nomeDaVoz(vozes, f.pessoa)}:** ${f.texto}`,
+    ...(daFala.get(f.id) ?? []).map((a) => `> [!note] ${a.autor_nome}\n${a.texto.split('\n').map((l) => `> ${l}`).join('\n')}`),
+  ]);
   return [topo, ...corpo].join('\n\n') + '\n';
 }

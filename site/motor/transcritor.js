@@ -19,6 +19,9 @@ export function lerVocabulario(texto) {
   return vocab;
 }
 
+/** O modelo entende 25 línguas e, em trechos curtos, às vezes escreve em cirílico ou grego. Aqui a conversa é em português. */
+export const deOutrosAlfabetos = (vocab) => vocab.flatMap((s, i) => (/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(s) ? [i] : []));
+
 /** Junta os pedaços em palavras: [{ texto, inicio, fim }], em segundos. */
 export function juntarPalavras(pedacos) {
   const palavras = [];
@@ -40,6 +43,7 @@ export class Transcritor {
   constructor(ort, { encoder, decoder, joiner, vocab }) {
     Object.assign(this, { ort, encoder, decoder, joiner, vocab });
     this.vazio = vocab.length - 1; // último símbolo: "nada dito aqui"
+    this.outrosAlfabetos = deOutrosAlfabetos(vocab);
   }
 
   async #passoDecoder(simbolo, estados) {
@@ -79,6 +83,7 @@ export class Transcritor {
         decoder_outputs: dec.saida,
       });
       const logit = j.outputs.data;
+      for (const i of this.outrosAlfabetos) logit[i] = -Infinity;
       const y = maiorIndice(logit, 0, vazio + 1);
       let salto = maiorIndice(logit, vazio + 1, logit.length);
       if (y !== vazio) {
