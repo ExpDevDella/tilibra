@@ -4,7 +4,7 @@ Anotação de reuniões: ouve, transcreve, separa quem falou e marca a hora de c
 
 A transcrição roda no navegador: não há serviço pago, e o áudio não sai do computador de quem grava nem é guardado. O texto fica no Supabase da EXP e, em `.md`, no repositório privado `tilibra-notas`.
 
-Prontas: voz, login com pastas e notas, comentários presos a cada fala e reunião compartilhada ao vivo. Falta o celular.
+Prontas: voz, login com pastas e notas, comentários presos a cada fala e reunião compartilhada ao vivo. Falta terminar o celular.
 
 ## Usar
 
@@ -26,7 +26,7 @@ npm run vendor         # depois de mudar site/nota.js ou atualizar bibliotecas
 
 Para não baixar os modelos grandes da internet, coloque `encoder.int8.onnx`, `decoder.int8.onnx` e `joiner.int8.onnx` em `grande/` (fora do Git).
 
-`ferramentas/navegador.mjs arquivo` e `ferramentas/navegador.mjs microfone` testam a página inteira num Chrome, com a reunião sintética de `test/` e um login e um banco de mentira. `ferramentas/compartilhada.mjs` testa duas pessoas na mesma reunião. Precisam do Playwright (`PLAYWRIGHT=caminho/index.mjs`).
+`ferramentas/navegador.mjs arquivo` e `ferramentas/navegador.mjs microfone` testam a página inteira num Chrome, com a reunião sintética de `test/` e um login e um banco de mentira. `ferramentas/compartilhada.mjs` testa duas pessoas na mesma reunião. `ferramentas/celular.mjs` testa a tela de gravação num celular simulado. Precisam do Playwright (`PLAYWRIGHT=caminho/index.mjs`).
 
 ## Como funciona
 
@@ -36,6 +36,8 @@ Para não baixar os modelos grandes da internet, coloque `encoder.int8.onnx`, `d
 | Transcrever | Parakeet TDT 0.6b v3 | `site/motor/transcritor.js` |
 | Achar a troca de pessoa | pyannote segmentation 3.0 | `site/motor/vozes.js` |
 | Reconhecer a voz | WeSpeaker ResNet34-LM | `site/motor/vozes.js` |
+
+O "acerto estimado" no card do topo é a confiança média que o próprio Parakeet dá a cada palavra. Não é uma medida contra o que foi dito de verdade.
 
 Os modelos rodam um de cada vez (`umPorVez` em `trabalhador.js`): dois ao mesmo tempo dão erro de memória e perdem falas.
 

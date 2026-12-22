@@ -10,6 +10,13 @@ const maiorIndice = (v, ini, fim) => {
   return m - ini;
 };
 
+/** Quanto o modelo confia no símbolo escolhido, de 0 a 1 (softmax). */
+function confianca(v, escolhido, fim) {
+  let soma = 0;
+  for (let i = 0; i < fim; i++) soma += Math.exp(v[i] - v[escolhido]);
+  return 1 / soma;
+}
+
 export function lerVocabulario(texto) {
   const vocab = [];
   for (const linha of texto.split('\n')) {
@@ -22,18 +29,19 @@ export function lerVocabulario(texto) {
 /** O modelo entende 25 línguas e, em trechos curtos, às vezes escreve em cirílico ou grego. Aqui a conversa é em português. */
 export const deOutrosAlfabetos = (vocab) => vocab.flatMap((s, i) => (/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(s) ? [i] : []));
 
-/** Junta os pedaços em palavras: [{ texto, inicio, fim }], em segundos. */
+/** Junta os pedaços em palavras: [{ texto, inicio, fim, acerto }], em segundos. O acerto é o do pedaço mais duvidoso. */
 export function juntarPalavras(pedacos) {
   const palavras = [];
   for (const p of pedacos) {
     if (/^<.*>$/.test(p.texto)) continue;
     const nova = p.texto.startsWith('▁') || palavras.length === 0;
     const texto = p.texto.replaceAll('▁', '');
-    if (nova) palavras.push({ texto, inicio: p.inicio, fim: p.fim });
+    if (nova) palavras.push({ texto, inicio: p.inicio, fim: p.fim, acerto: p.acerto });
     else {
       const ultima = palavras[palavras.length - 1];
       ultima.texto += texto;
       ultima.fim = Math.max(ultima.fim, p.fim);
+      ultima.acerto = Math.min(ultima.acerto, p.acerto);
     }
   }
   return palavras.filter((p) => p.texto);
@@ -89,6 +97,7 @@ export class Transcritor {
       if (y !== vazio) {
         pedacos.push({
           texto: vocab[y],
+          acerto: confianca(logit, y, vazio + 1),
           inicio: t * SEGUNDOS_POR_QUADRO,
           fim: (t + Math.max(salto, 1)) * SEGUNDOS_POR_QUADRO,
         });

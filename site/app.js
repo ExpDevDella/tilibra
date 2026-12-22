@@ -142,8 +142,61 @@ function mostrarPresentes() {
   $('presentes').textContent = `Com a reunião aberta: ${new Intl.ListFormat('pt-BR').format(nomes)}`;
 }
 
-const pertoDoFim = () => { const s = document.scrollingElement; return window.innerHeight + s.scrollTop >= s.scrollHeight - 80; };
-const irAoFim = () => { document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight; };
+// ---------- tela encaixada no celular ----------
+
+// Durante a reunião, no celular, tudo cabe num bloco acima do teclado e só a lista de falas rola.
+// O bloco tem a mesma altura com o teclado aberto ou fechado, para a tela não pular.
+let encaixado = false;
+let telaCheia = 0;
+let comTeclado = 0;
+let seguindo = true; // a lista acompanha a última fala
+
+const rolagem = () => (encaixado ? $('falas') : document.scrollingElement);
+const pertoDoFim = () => { const s = rolagem(); return s.clientHeight + s.scrollTop >= s.scrollHeight - 80; };
+const irAoFim = () => { rolagem().scrollTop = rolagem().scrollHeight; };
+
+function encaixar() {
+  const celular = innerWidth <= 860 && screen.height > screen.width;
+  const antes = encaixado;
+  encaixado = celular && !!aberta && (aberta === ativa || viva(aberta));
+  if (encaixado !== antes) {
+    document.body.classList.toggle('encaixado', encaixado);
+    $('abrir-teclado').hidden = !encaixado;
+    if (encaixado) irAoFim();
+    else $('comentario').blur();
+  }
+  if (!encaixado) return;
+  const { height: altura, offsetTop: topo } = visualViewport;
+  telaCheia = Math.max(telaCheia, altura);
+  if (altura < telaCheia * 0.8) comTeclado = altura;
+  document.body.style.setProperty('--altura', `${Math.round(Math.min(altura, comTeclado || telaCheia * 0.6))}px`);
+  document.body.style.setProperty('--topo', `${Math.round(topo)}px`);
+}
+visualViewport.addEventListener('resize', encaixar);
+visualViewport.addEventListener('scroll', encaixar);
+$('falas').addEventListener('scroll', () => { seguindo = pertoDoFim(); });
+new ResizeObserver(() => { if (encaixado && seguindo) irAoFim(); }).observe($('falas'));
+
+// Tocar num botão ou nas falas não fecha o teclado, e tocar fora dos botões abre.
+document.addEventListener('mousedown', (e) => {
+  if (encaixado && document.activeElement === $('comentario') && !e.target.closest('input, select, a, dialog')) e.preventDefault();
+});
+document.addEventListener('click', (e) => {
+  if (!e.target.closest('#pessoas, #abrir-pessoas')) abrirPessoas(false);
+  if (encaixado && !e.target.closest('button, a, input, select, label, #pessoas, dialog')) $('comentario').focus({ preventScroll: true });
+});
+$('abrir-teclado').addEventListener('click', () => {
+  // Se o campo já estava com o cursor, só um foco novo chama o teclado de volta.
+  $('comentario').blur();
+  $('comentario').focus({ preventScroll: true });
+});
+
+function abrirPessoas(abrir) {
+  document.body.classList.toggle('pessoas-abertas', abrir);
+  $('abrir-pessoas').ariaExpanded = String(abrir);
+  $('abrir-pessoas').textContent = abrir ? 'Fechar' : 'Quem está falando';
+}
+$('abrir-pessoas').addEventListener('click', () => abrirPessoas(!document.body.classList.contains('pessoas-abertas')));
 
 /** Avisa que a gravação continua de pé. */
 const darSinal = (r) => guardarReuniao(r, 'estado', 'duracao');
@@ -261,6 +314,10 @@ function mostrarNomes() {
     quem.style.setProperty('--cor', corDe(primeira[pessoa]));
     if (quem.tagName !== 'SELECT') quem.textContent = nomeDaVoz(r.nomes, pessoa);
     else {
+      // Redesenha só quando algo mudou, para a lista não piscar a cada fala.
+      const chave = JSON.stringify([primeira[pessoa], total, grupos.map(([p]) => nomeDaVoz(r.nomes, p))]);
+      if (quem.chave === chave) continue;
+      quem.chave = chave;
       quem.replaceChildren(...grupos.map(([p]) => new Option(nomeDaVoz(r.nomes, p), p, false, p === primeira[pessoa])),
         ...(total < 100 ? [new Option('Outra pessoa', total)] : []));
     }
@@ -325,6 +382,9 @@ function mostrarAnotacoes() {
   const visiveis = r.anotacoes.filter((a) => a.autor === eu.id || $('filtro').hidden || !$('so-minhas').checked);
   const daFala = Map.groupBy(visiveis, (a) => a.fala_id);
   for (const f of r.falas) {
+    const chave = (daFala.get(f.id) ?? []).map((a) => a.id).join();
+    if (f.notas.chave === chave || (!chave && !f.notas.chave)) continue;
+    f.notas.chave = chave;
     f.notas.replaceChildren(...(daFala.get(f.id) ?? []).map((a) => el('div', { className: 'nota' },
       el('small', { textContent: a.autor === eu.id ? 'Minha anotação' : a.autor_nome }), el('p', { textContent: a.texto }),
       ...(a.autor === eu.id ? [el('button', { className: 'texto', textContent: 'Apagar', ariaLabel: `Apagar a anotação: ${a.texto}`, onclick: () => {
@@ -375,7 +435,7 @@ function linhaDaVoz(r) {
     if (r === ativa) r.mudou = true;
     else gitDepois(r);
   };
-  const campo = el('input', { maxLength: 60, readOnly: !minha(r), autocomplete: 'off',
+  const campo = el('input', { maxLength: 60, readOnly: !minha(r), autocomplete: 'off', enterKeyHint: 'done',
     oninput: () => {
       r.nomes = { ...r.nomes, ...Object.fromEntries(linha.vozes.map((p) => [p, campo.value])) };
       mudou();
@@ -400,7 +460,8 @@ function linhaDaVoz(r) {
     mudou();
     mostrarPessoas();
   } });
-  linha.append(el('label', {}, rotulo, campo), el('div', { className: 'juntas' }, juntas, separar));
+  const disse = el('p', { className: 'disse suave' });
+  linha.append(el('label', {}, rotulo, campo), disse, el('div', { className: 'juntas' }, juntas, separar));
   linha.mostrar = (vozes) => {
     linha.vozes = vozes;
     linha.style.setProperty('--cor', corDe(vozes[0]));
@@ -410,6 +471,7 @@ function linhaDaVoz(r) {
     juntas.textContent = `Junto com a voz ${vozes.slice(1).map((p) => p + 1).join(', ')}`;
     juntas.parentElement.hidden = vozes.length === 1;
     separar.hidden = !minha(r);
+    disse.textContent = r.falas.findLast((f) => vozes.includes(f.pessoa))?.texto ?? '';
   };
   return linha;
 }
@@ -439,6 +501,7 @@ function mostrarEstado() {
   $('voltar-gravacao').hidden = !ativa || ativa === r;
   $('voltar-gravacao').textContent = ativa ? `${fase === 'terminando' ? 'Terminando de transcrever' : 'Gravando'}: ${ativa.nome}. Voltar para ela` : '';
   document.body.classList.toggle('gravando', !!ativa && fase === 'gravando' && ativa === r || !!r && r !== ativa && r.estado === 'gravando' && viva(r));
+  encaixar();
   if (!r) return;
   const aoVivo = r === ativa;
   const interrompida = !aoVivo && r.estado !== 'encerrada' && !viva(r);
@@ -451,10 +514,25 @@ function mostrarEstado() {
   $('convidar').hidden = aoVivo && !r.estado;
   $('baixar').hidden = aoVivo || viva(r) || !r.falas?.length;
   $('tempo').textContent = cronometro(tempoDe(r));
-  $('ritmo').hidden = !aoVivo;
-  $('preparo').hidden = !aoVivo || gravador.pronto;
+  $('preparo').hidden = !aoVivo;
+  if (aoVivo) mostrarPreparo();
   $('vazio').hidden = !r.falas || r.falas.length > 0;
   $('vazio').textContent = aoVivo ? 'O cronômetro começou. A primeira fala aparece aqui alguns segundos depois de dita.' : viva(r) ? 'As falas aparecem aqui alguns segundos depois de ditas.' : 'Esta reunião não tem falas.';
+}
+
+/** O card do topo: preparo da transcrição e, depois, o andamento e o acerto. */
+const andamento = { fracao: 0, erro: '', atraso: '', acertos: 0, palavras: 0 };
+function mostrarPreparo() {
+  const { fracao, erro, atraso, acertos, palavras } = andamento;
+  const gravando = fase === 'gravando';
+  $('barra').hidden = gravador.pronto || !!erro;
+  $('barra').value = fracao;
+  $('tentar').hidden = !erro;
+  const texto = gravador.pronto
+    ? [atraso || { gravando: 'Transcrevendo.', pausada: 'Gravação pausada.', terminando: 'Terminando de transcrever.' }[fase], palavras ? `Acerto estimado: ${Math.round((100 * acertos) / palavras)}%.` : ''].join(' ')
+    : erro ? `A transcrição não abriu: ${erro} O áudio continua guardado nesta página. Não feche; confira a internet e tente de novo.`
+    : `${fracao < 0.999 ? `Preparando a transcrição: ${Math.floor(fracao * 100)}%.` : 'Quase lá, ligando a transcrição.'} ${gravando ? 'Já estou gravando, e o texto aparece' : 'O texto aparece'} quando terminar. No primeiro uso são cerca de 700 MB.`;
+  if ($('texto-preparo').textContent !== texto) $('texto-preparo').textContent = texto;
 }
 
 function mostrarNome() {
@@ -466,6 +544,7 @@ function mostrarNome() {
 async function abrir(r) {
   aberta = r;
   if ($('convite').open) $('convite').close();
+  abrirPessoas(false);
   document.body.dataset.tela = r ? 'nota' : 'inicio';
   $('inicio').hidden = !!r;
   $('nota').hidden = $('lado').hidden = !r;
@@ -513,6 +592,10 @@ async function abrir(r) {
   mostrarAnotacoes();
   mostrarAlvo();
   mostrarEstado();
+  if (encaixado) {
+    irAoFim();
+    $('comentario').focus({ preventScroll: true });
+  }
   ajustarCanais();
 }
 
@@ -642,21 +725,19 @@ $('nova-pasta').addEventListener('click', pedirPasta);
 
 const gravador = new Gravador({
   preparando(fracao) {
-    $('tentar').hidden = true;
-    $('barra').hidden = false;
-    $('barra').value = fracao;
-    $('texto-preparo').textContent = `${fracao < 0.999 ? `Preparando a transcrição: ${Math.floor(fracao * 100)}%.` : 'Quase lá, ligando a transcrição.'} ${fase === 'gravando' ? 'A conversa já está sendo gravada, e o texto aparece' : 'O texto aparece'} quando terminar. No primeiro uso são cerca de 700 MB.`;
+    Object.assign(andamento, { fracao, erro: '' });
     mostrarEstado();
   },
   pronto: () => mostrarEstado(),
   semPreparo(mensagem) {
-    $('barra').hidden = true;
-    $('tentar').hidden = false;
-    $('texto-preparo').textContent = `A transcrição não abriu: ${mensagem} O áudio continua guardado nesta página. Não feche; confira a internet e tente de novo.`;
+    andamento.erro = mensagem;
     mostrarEstado();
   },
-  fala(dados) {
+  fala(dados, acertos) {
     if (!ativa) return;
+    andamento.palavras += acertos.length;
+    andamento.acertos += acertos.reduce((a, b) => a + b, 0);
+    if (aberta === ativa) mostrarPreparo();
     const f = { id: crypto.randomUUID(), corrigida: false, ...dados };
     const r = ativa;
     r.falas.push(f);
@@ -672,7 +753,8 @@ const gravador = new Gravador({
   },
   perdido: (inicio) => avisar(`Não consegui transcrever um trecho perto de ${cronometro(inicio)}. O resto continua normal.`),
   ritmo({ audio, segundos, espera }) {
-    $('ritmo').textContent = audio < segundos || espera > 3 ? `A transcrição está atrasada, com ${espera} trechos na fila. Nada se perde.` : '';
+    andamento.atraso = audio < segundos || espera > 3 ? `Transcrição atrasada, com ${espera} trechos na fila. Nada se perde.` : '';
+    if (aberta === ativa) mostrarPreparo();
   },
   tempo(segundos) {
     if (!ativa) return;
@@ -755,6 +837,7 @@ async function comecar(evento_id, arquivo = null) {
     // O microfone vem antes da nota: assim nada do começo se perde e, se ele falhar, não sobra nota vazia.
     const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [], anotacoes: [], noMicrofone: !arquivo };
     ativa = r;
+    Object.assign(andamento, { atraso: '', acertos: 0, palavras: 0 });
     fase = arquivo ? 'terminando' : 'gravando';
     if (!arquivo) {
       try {
