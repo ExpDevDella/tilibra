@@ -1,6 +1,7 @@
 // Teste da tela de gravação no celular (Pixel 7 simulado). Mesmos requisitos do navegador.mjs.
 // O teclado de verdade não existe aqui: ele é imitado diminuindo a altura da tela.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { criarFalso } from './supabase-falso.mjs';
 const { chromium, devices } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const raiz = new URL('..', import.meta.url).pathname;
@@ -69,6 +70,14 @@ await p.evaluate(() => {
   navigator.canShare = () => true;
   navigator.share = async ({ files }) => { window.enviado = [files[0].name, files[0].type, files[0].size]; };
 });
+// A página recarregou logo depois do resumo: ao abrir de novo, o PNG ainda vai para o Git, e o link baixa essa cópia.
+for (let i = 0; !f.pngs.size && i < 100; i++) await p.waitForTimeout(100);
+await p.waitForTimeout(300);
+const [doGit] = await Promise.all([p.waitForEvent('download'), p.tap('#baixar-png')]);
+assert.match(doGit.suggestedFilename(), /^Resumo - .+\.png$/);
+assert.ok(readFileSync(await doGit.path()).equals([...f.pngs.values()][0]), 'baixa a cópia do Git');
+assert.equal(readFileSync(await doGit.path()).readUInt32BE(20), 1920);
+await foto('8');
 await p.tap('#ver-imagem');
 await p.waitForSelector('#compartilhar-imagem:enabled');
 await foto('7');

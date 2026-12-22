@@ -6,7 +6,7 @@ import { cronometro, juntarVozes, nomeValido, paraMarkdown, relogioDe } from '..
 import { caber, quebrar, secoesDoResumo } from '../site/imagem.js';
 import { casarRevisao } from '../site/revisao.js';
 import { lerResposta, lerReuniao, montarPedido } from '../worker/resumo/pedido.js';
-import { codigoDoGit, gravar } from '../supabase/functions/tilibra-git/git.js';
+import { baixar, codigoDoGit, gravar, lerPng } from '../supabase/functions/tilibra-git/git.js';
 import { deOutrosAlfabetos, juntarPalavras, lerVocabulario } from '../site/motor/transcritor.js';
 import { repartir } from '../site/motor/falas.js';
 import { Pessoas, reagrupar } from '../site/motor/vozes.js';
@@ -220,14 +220,14 @@ test('Git: cria, não repete igual, renomeia e insiste no conflito', async () =>
   assert.equal(await codigoDoGit(Buffer.from('hello\n')), 'ce013625030ba8dba906f756967f9e9ca394464a');
   const g = githubFalso({}, 1);
   const base = { repositorio: 'x/y', token: 't', buscar: g.buscar };
-  await gravar({ ...base, caminho: 'Evento 1/Reunião 1.md', texto: 'olá ção' });
+  await gravar({ ...base, caminho: 'Evento 1/Reunião 1.md', conteudo: 'olá ção' });
   assert.deepEqual(g.arquivos, { 'Evento 1/Reunião 1.md': 'olá ção' });
   g.pedidos.length = 0;
-  await gravar({ ...base, caminho: 'Evento 1/Reunião 1.md', anterior: 'Evento 1/Reunião 1.md', texto: 'olá ção' });
+  await gravar({ ...base, caminho: 'Evento 1/Reunião 1.md', anterior: 'Evento 1/Reunião 1.md', conteudo: 'olá ção' });
   assert.deepEqual(g.pedidos, []);
-  await gravar({ ...base, caminho: 'Evento 1/Kickoff.md', anterior: 'Evento 1/Reunião 1.md', texto: 'novo' });
+  await gravar({ ...base, caminho: 'Evento 1/Kickoff.md', anterior: 'Evento 1/Reunião 1.md', conteudo: 'novo' });
   assert.deepEqual(g.arquivos, { 'Evento 1/Kickoff.md': 'novo' });
-  await assert.rejects(gravar({ ...base, buscar: async () => new Response('{"message":"Bad credentials"}', { status: 401 }), caminho: 'a.md', texto: '' }), /401/);
+  await assert.rejects(gravar({ ...base, buscar: async () => new Response('{"message":"Bad credentials"}', { status: 401 }), caminho: 'a.md', conteudo: '' }), /401/);
 });
 
 const medir = (t) => t.length * 10;
@@ -256,4 +256,23 @@ test('imagem do resumo: nomes das vozes, contagem e lista vazia', () => {
   assert.ok(s[1].itens[0].vazio);
   assert.equal(s[2].contagem, '1 de 1');
   assert.match(s[2].itens[0].detalhe, /Ana/);
+});
+
+test('PNG do resumo: só aceita PNG, e volta do Git igual', async () => {
+  const png = readFileSync(new URL('../site/marca/exp.png', import.meta.url));
+  const bytes = lerPng(png.toString('base64'));
+  assert.deepEqual(Buffer.from(bytes), png);
+  assert.equal(lerPng(Buffer.from('<svg>').toString('base64')), null);
+  assert.equal(lerPng('%%%'), null);
+  assert.equal(lerPng(undefined), null);
+  let guardado;
+  const buscar = async (url, { method = 'GET', body, headers } = {}) => {
+    if (method === 'PUT') { guardado = Buffer.from(JSON.parse(body).content, 'base64'); return new Response('{}'); }
+    if (!guardado) return new Response('{}', { status: 404 });
+    return headers.Accept.includes('raw') ? new Response(guardado) : new Response('{}');
+  };
+  const base = { repositorio: 'x/y', token: 't', caminho: 'E/R.png', buscar };
+  assert.equal(await baixar(base), null);
+  await gravar({ ...base, conteudo: bytes });
+  assert.deepEqual(Buffer.from(await baixar(base)), png);
 });

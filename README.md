@@ -45,6 +45,8 @@ O `sw.js` acrescenta os cabeçalhos que liberam o uso de vários núcleos do pro
 
 ## Resumo
 
+Ao encerrar, o resumo também vira um PNG, guardado no repositório de notas ao lado do `.md`. Toda reunião com resumo mostra o link para baixar esse arquivo; como o repositório é privado, quem o entrega é a função `tilibra-git`, só para quem pode ver a reunião. A cópia do Git é refeita quando quem gravou muda algo.
+
 O botão **Imagem** mostra o resumo e os dois checklists em uma página de 1080 × 1920, para baixar ou compartilhar (`site/imagem.js`, no desenho da imagem da lista de frete do Backstage). A letra diminui até caber; se nem assim couber, a imagem diz quantos itens ficaram de fora.
 
 `worker/resumo` é um Worker da Cloudflare (`tilibra-resumo`) na mesma conta do Backstage. Só atende quem tem login do Google da EXP, não guarda nem registra o texto, e usa o modelo Gemma 4 26B do Workers AI, sem chave nenhuma. No plano grátis são 10.000 neurons por dia; quando acabam, o pedido falha sem cobrar e a página avisa. Pela [política da Cloudflare](https://developers.cloudflare.com/workers-ai/platform/data-usage/), o texto não é guardado nem usado em treino.
@@ -58,7 +60,7 @@ O visual segue o Backstage (`app/css/tokens.css`, tema Roxo). A logo do Backstag
 - `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo, menos as reuniões marcadas "só quem tem o link", que exigem abrir o link uma vez (`tilibra_participantes`); só quem gravou muda a reunião. Todos podem anotar, e cada um só apaga as próprias anotações. As tarefas (`tilibra_tarefas`) nascem de quem gravou, e quem vê a reunião marca ou tira. `supabase/desfazer_tilibra.sql` remove tudo.
 - `site/fila.js`: o que ainda não chegou ao banco fica guardado no aparelho e é reenviado.
 - Ao vivo: as falas e os comentários chegam pelo Realtime do Supabase, num canal por reunião. Sem ele, a página busca as novidades a cada 15 segundos. Quem grava dá sinal a cada 30 segundos; sem sinal por 2 minutos, a reunião aparece como interrompida.
-- `supabase/functions/tilibra-git`: grava o `.md` no Git. Usa o segredo `TILIBRA_GITHUB_TOKEN`, uma chave do GitHub que só acessa `tilibra-notas` (*Contents: Read and write*). A chave fica só no Supabase, nunca neste repositório.
+- `supabase/functions/tilibra-git`: grava o `.md` e o PNG do resumo no Git e entrega o PNG. Usa o segredo `TILIBRA_GITHUB_TOKEN`, uma chave do GitHub que só acessa `tilibra-notas` (*Contents: Read and write*). A chave fica só no Supabase, nunca neste repositório.
 - No Supabase, em *Authentication > URL Configuration*, o endereço `https://expdevdella.github.io/tilibra/` precisa estar em *Redirect URLs*.
 
 ## Publicação

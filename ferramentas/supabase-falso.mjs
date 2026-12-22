@@ -5,6 +5,7 @@ export function criarFalso() {
   const tabelas = { tilibra_eventos: [], tilibra_reunioes: [], tilibra_falas: [], tilibra_anotacoes: [], tilibra_tarefas: [] };
   const resumos = []; // o que foi pedido à IA
   const git = [];
+  const pngs = new Map(); // id da reunião: PNG guardado no Git
   const rede = { foraDoAr: false };
   const participantes = new Set(); // "usuário reunião"
   const conexoes = new Set();
@@ -45,9 +46,16 @@ export function criarFalso() {
       if (req.method() === 'OPTIONS') return responder(200, {});
       if (rede.foraDoAr) return rota.abort();
       if (url.pathname === '/functions/v1/tilibra-git') {
-        const r = tabelas.tilibra_reunioes.find((x) => x.id === req.postDataJSON().reuniao);
+        const { reuniao, imagem, baixar } = req.postDataJSON();
+        const r = tabelas.tilibra_reunioes.find((x) => x.id === reuniao);
+        if (baixar) return pngs.has(r.id) ? rota.fulfill({ status: 200, headers: { ...cors, 'Content-Type': 'application/octet-stream' }, body: pngs.get(r.id) }) : responder(404, { erro: 'sem_imagem' });
+        if (imagem && r.dono === quemE(req.headers().authorization).sub) {
+          pngs.set(r.id, Buffer.from(imagem, 'base64'));
+          r.imagem = `x/${r.nome}.png`;
+          anunciar('tilibra_reunioes', 'UPDATE', r);
+        }
         git.push({ nome: r.nome, estado: r.estado, nomes: r.nomes, falas: tabelas.tilibra_falas.filter((f) => f.reuniao_id === r.id).length });
-        return responder(200, { arquivo: `x/${r.nome}.md`, salva_em: new Date().toISOString() });
+        return responder(200, { arquivo: `x/${r.nome}.md`, salva_em: new Date().toISOString(), ...(r.imagem && { imagem: r.imagem }) });
       }
       if (!url.pathname.startsWith('/rest/v1/')) return responder(204);
       const { sub: usuario, nome: meuNome } = quemE(req.headers().authorization);
@@ -81,7 +89,7 @@ export function criarFalso() {
         if (velha && nome === 'tilibra_tarefas') return velha;
         if (velha) { Object.assign(velha, l); anunciar(nome, 'UPDATE', velha); return velha; }
         const nova = { id: crypto.randomUUID(), ...l };
-        if (nome === 'tilibra_reunioes') Object.assign(nova, { dono: usuario, dono_nome: meuNome, estado: 'gravando', visibilidade: 'equipe', viva_em: null, nomes: {}, resumo: null, duracao: 0, criada_em: agora, arquivo: null, salva_em: null });
+        if (nome === 'tilibra_reunioes') Object.assign(nova, { dono: usuario, dono_nome: meuNome, estado: 'gravando', visibilidade: 'equipe', viva_em: null, nomes: {}, resumo: null, imagem: null, duracao: 0, criada_em: agora, arquivo: null, salva_em: null });
         if (nome === 'tilibra_anotacoes') Object.assign(nova, { autor: usuario, autor_nome: meuNome });
         if (nome === 'tilibra_tarefas') Object.assign(nova, { feita: false, apagada: false });
         linhas.push(nova);
@@ -131,5 +139,5 @@ export function criarFalso() {
     const exp = Math.floor(Date.now() / 1000) + 86400;
     return JSON.stringify({ access_token: `${b64({ alg: 'HS256' })}.${b64({ sub: id, exp, email, nome })}.x`, refresh_token: 'x', token_type: 'bearer', expires_in: 86400, expires_at: exp, user: { id, email, user_metadata: { full_name: nome }, app_metadata: {} } });
   };
-  return { EU, tabelas, git, rede, resumos, instalar, sessao };
+  return { EU, tabelas, git, pngs, rede, resumos, instalar, sessao };
 }

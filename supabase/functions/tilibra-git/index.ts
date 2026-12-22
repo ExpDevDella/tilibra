@@ -1,9 +1,9 @@
-// Grava uma reunião em .md no repositório privado de notas.
+// Grava uma reunião em .md no repositório privado de notas, com o PNG do resumo ao lado, e entrega esse PNG.
 // Lê com o login de quem chamou (as permissões do banco valem) e qualquer pessoa da EXP pode pedir,
-// porque o conteúdo vem sempre do banco.
+// porque o texto vem sempre do banco. O PNG é desenhado no navegador, então só é aceito de quem gravou.
 // Segredo usado: TILIBRA_GITHUB_TOKEN, uma chave que só acessa o repositório de notas.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
-import { gravar } from './git.js';
+import { baixar, gravar, lerPng } from './git.js';
 import { paraMarkdown } from './nota.js';
 
 const REPOSITORIO = 'ExpDevDella/tilibra-notas';
@@ -28,7 +28,7 @@ Deno.serve(async (req: Request) => {
     const { data: { user } } = await banco.auth.getUser(autorizacao.replace(/^Bearer /i, ''));
     if (!user) return responder(401, { erro: 'sem_login' });
 
-    const { reuniao: id } = await req.json().catch(() => ({}));
+    const { reuniao: id, imagem, baixar: querPng } = await req.json().catch(() => ({}));
     if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return responder(400, { erro: 'pedido' });
     const { data: reuniao, error } = await banco.from('tilibra_reunioes').select('*, evento:tilibra_eventos(nome)').eq('id', id).maybeSingle();
     if (error) throw error;
@@ -36,6 +36,12 @@ Deno.serve(async (req: Request) => {
 
     const token = Deno.env.get('TILIBRA_GITHUB_TOKEN');
     if (!token) return responder(503, { erro: 'sem_chave' });
+
+    if (querPng) {
+      const png = reuniao.imagem && await baixar({ repositorio: REPOSITORIO, token, caminho: reuniao.imagem });
+      if (!png) return responder(404, { erro: 'sem_imagem' });
+      return new Response(png, { headers: { ...cabecalhos, 'Content-Type': 'application/octet-stream' } });
+    }
 
     // O Supabase devolve no máximo 1000 linhas por vez.
     const todas = async (consulta: () => any) => {
@@ -56,13 +62,18 @@ Deno.serve(async (req: Request) => {
     const caminho = `${reuniao.evento.nome}/${reuniao.nome}.md`;
     const marcos = reuniao.marcos.length ? reuniao.marcos : [{ audio: 0, relogio: Date.parse(reuniao.criada_em) }];
     const texto = paraMarkdown({ evento: reuniao.evento.nome, reuniao: reuniao.nome, falas, marcos, nomes: reuniao.nomes, anotacoes, resumo: reuniao.resumo, tarefas });
-    await gravar({ repositorio: REPOSITORIO, token, caminho, anterior: reuniao.arquivo, texto });
+    await gravar({ repositorio: REPOSITORIO, token, caminho, anterior: reuniao.arquivo, conteudo: texto });
+    const mudanca: Record<string, string> = { arquivo: caminho, salva_em: new Date().toISOString() };
+    const png = imagem && reuniao.dono === user.id && reuniao.resumo ? lerPng(imagem) : null;
+    if (png) {
+      mudanca.imagem = caminho.replace(/\.md$/, '.png');
+      await gravar({ repositorio: REPOSITORIO, token, caminho: mudanca.imagem, anterior: reuniao.imagem, conteudo: png });
+    }
 
     const servico = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-    const salva_em = new Date().toISOString();
-    const r = await servico.from('tilibra_reunioes').update({ arquivo: caminho, salva_em }).eq('id', id);
+    const r = await servico.from('tilibra_reunioes').update(mudanca).eq('id', id);
     if (r.error) throw r.error;
-    return responder(200, { arquivo: caminho, salva_em });
+    return responder(200, mudanca);
   } catch (e) {
     console.error(e);
     return responder(502, { erro: 'falhou' });

@@ -120,6 +120,7 @@ option { color: var(--texto); background: var(--card); }
 #topicos:empty, #listas:empty { display: none; }
 #topicos li::marker { color: var(--laranja); }
 #listas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; align-items: start; }
+#baixar-png { align-self: flex-start; max-width: 100%; margin: -4px 0 4px -12px; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
 #resumo .cabecalho .linha { gap: 4px; margin: -6px 0; }
 .selo { padding: 2px 9px; border-radius: 99px; font-size: 12px; background: var(--ativo); color: var(--roxo-claro); white-space: nowrap; }
 .tarefas { list-style: none; padding: 0; }

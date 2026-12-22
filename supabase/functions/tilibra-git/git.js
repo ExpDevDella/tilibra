@@ -14,12 +14,32 @@ export async function codigoDoGit(bytes) {
   return [...new Uint8Array(await crypto.subtle.digest('SHA-1', tudo))].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
-export async function gravar({ repositorio, token, caminho, anterior, texto, buscar = fetch }) {
+/** O PNG que veio do navegador, em bytes, ou null se não for um PNG de até 3 MB. */
+export function lerPng(texto) {
+  if (typeof texto !== 'string' || texto.length > 4 * 1024 * 1024) return null;
+  try {
+    const bytes = Uint8Array.from(atob(texto), (c) => c.charCodeAt(0));
+    return [137, 80, 78, 71, 13, 10, 26, 10].every((b, i) => bytes[i] === b) ? bytes : null;
+  } catch {
+    return null;
+  }
+}
+
+const endereco = (repositorio, arquivo) => `https://api.github.com/repos/${repositorio}/contents/${arquivo.split('/').map(encodeURIComponent).join('/')}`;
+const cabecalhos = (token, tipo) => ({ Authorization: `Bearer ${token}`, Accept: `application/vnd.github${tipo}`, 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'tilibra' });
+
+/** Os bytes de um arquivo do repositório, ou null se ele não existe. */
+export async function baixar({ repositorio, token, caminho, buscar = fetch }) {
+  const r = await buscar(endereco(repositorio, caminho), { headers: cabecalhos(token, '.raw+json') });
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(`GitHub respondeu ${r.status}`);
+  return new Uint8Array(await r.arrayBuffer());
+}
+
+/** conteudo: texto ou bytes. */
+export async function gravar({ repositorio, token, caminho, anterior, conteudo, buscar = fetch }) {
   const pedir = async (arquivo, opcoes = {}) => {
-    const r = await buscar(`https://api.github.com/repos/${repositorio}/contents/${arquivo.split('/').map(encodeURIComponent).join('/')}`, {
-      ...opcoes,
-      headers: { Authorization: `Bearer ${token}`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28', 'User-Agent': 'tilibra' },
-    });
+    const r = await buscar(endereco(repositorio, arquivo), { ...opcoes, headers: cabecalhos(token, '+json') });
     const corpo = await r.json().catch(() => ({}));
     return { status: r.status, ok: r.ok, corpo };
   };
@@ -40,7 +60,7 @@ export async function gravar({ repositorio, token, caminho, anterior, texto, bus
     }
   };
 
-  const bytes = new TextEncoder().encode(texto);
+  const bytes = typeof conteudo === 'string' ? new TextEncoder().encode(conteudo) : conteudo;
   const novo = await codigoDoGit(bytes);
   await insistir(async () => {
     const sha = await codigoAtual(caminho);
