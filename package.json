@@ -1,0 +1,11 @@
+{
+  "name": "tilibra",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test test/unidades.test.js",
+    "start": "node servidor.js",
+    "vendor": "node ferramentas/copiar-vendor.js"
+  },
+  "devDependencies": { "onnxruntime-web": "1.31.1" }
+}

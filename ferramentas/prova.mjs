@@ -1,0 +1,14 @@
+import fs from 'node:fs';import * as ort from 'onnxruntime-web';
+const B=new URL('..',import.meta.url).pathname;const {Transcritor,lerVocabulario}=await import(B+'site/motor/transcritor.js');const V=await import(B+'site/motor/vozes.js');const {Escuta}=await import(B+'site/motor/escuta.js');const {Motor}=await import(B+'site/motor/falas.js');
+ort.env.wasm.numThreads=4;ort.env.logLevel='error';
+const S=(f)=>ort.InferenceSession.create(fs.readFileSync(B+f),{executionProviders:['wasm'],logSeverityLevel:3});
+let t=performance.now();const seg=()=>((performance.now()-t)/1000).toFixed(1);
+const [e,d,j,sp,w,v]=await Promise.all(['grande/encoder.int8.onnx','grande/decoder.int8.onnx','grande/joiner.int8.onnx','site/modelos/pyannote-segmentation-3.0.onnx','site/modelos/wespeaker_en_voxceleb_resnet34_LM.onnx','site/modelos/silero_vad.onnx'].map(S));
+console.log('carga',seg());
+const tr=new Transcritor(ort,{encoder:e,decoder:d,joiner:j,vocab:lerVocabulario(fs.readFileSync(B+'site/modelos/parakeet-tokens.txt','utf8'))});
+const m=new Motor({transcritor:tr,separador:new V.SeparadorDeTurnos(ort,sp),impressao:new V.ImpressaoDeVoz(ort,w),pessoas:new V.Pessoas()});
+const b=fs.readFileSync(B+'test/reuniao.wav');const p=new Int16Array(b.buffer.slice(b.byteOffset+44));const a=Float32Array.from(p,x=>x/32768);
+const falas=[];const tr2=[];const es=new Escuta(ort,v,async s=>{tr2.push(s)});t=performance.now();
+for(let i=0;i<a.length;i+=1600)await es.ouvir(a.slice(i,i+1600));await es.encerrar();console.log('vad',seg(),tr2.length);
+t=performance.now();for(const s of tr2){const f=await m.processar(s);falas.push(...f)}console.log('motor',seg(),'para',(a.length/16000).toFixed(1));
+const rev=V.reagrupar(falas);falas.forEach((f,i)=>console.log(f.inicio.toFixed(1),f.fim.toFixed(1),'P'+(f.pessoa+1),'rev P'+(rev[i]+1),f.texto));
