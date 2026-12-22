@@ -3,6 +3,7 @@ import { Fila } from './fila.js';
 import { Gravador } from './gravador.js';
 import { cronometro, dataDe, horaMinuto, juntarVozes, nomeDaVoz, nomeValido, paraMarkdown, relogioDe } from './nota.js';
 import { casarRevisao } from './revisao.js';
+import qrcode from './vendor/qrcode.mjs';
 
 const CORES = ['#93c5fd', '#fdba74', '#86efac', '#f9a8d4', '#fde047', '#5eead4', '#fca5a5', '#d8b4fe'];
 const NOME_RUIM = 'Use até 80 letras, sem ponto no começo ou no fim e sem estes sinais: / \\ : * ? " < > | # ^ [ ]';
@@ -28,6 +29,142 @@ const minha = (r) => r.dono === eu.id;
 const pastaDe = (r) => eventos.find((e) => e.id === r.evento_id);
 const achar = (id) => reunioes.find((r) => r.id === id);
 const marcosDe = (r) => (r.marcos.length ? r.marcos : [{ audio: 0, relogio: Date.parse(r.criada_em) }]);
+
+// ---------- ao vivo ----------
+
+/** Alguém está gravando agora: o computador que grava dá sinal a cada 30 segundos. */
+const viva = (r) => r === ativa ? fase !== 'terminando' : r.estado !== 'encerrada' && performance.now() - (r.sinal ?? -Infinity) < 120000;
+/** O tempo segue sozinho entre um sinal e outro. */
+const tempoDe = (r) => (r !== ativa && r.estado === 'gravando' && viva(r) ? r.duracao + (performance.now() - r.sinal) / 1000 : r.duracao);
+/** Quem grava sabe mais que o banco; o mesmo vale para o que ainda está na fila. */
+const mandoEu = (r) => r === ativa || (minha(r) && fila.pendentes > 0);
+
+/** Junta o que veio do banco. Usa o relógio só deste computador, porque o dos outros pode estar errado. */
+function receberReuniao(r, nova) {
+  const { tilibra_sinal_ha: ha, ...linha } = nova;
+  if (ha !== undefined) r.sinal = ha === null ? -Infinity : performance.now() - ha * 1000;
+  else if (Date.parse(linha.viva_em) !== Date.parse(r.viva_em)) r.sinal = performance.now(); // chegou ao vivo: o sinal é de agora
+  return Object.assign(r, linha);
+}
+
+const canais = new Map(); // id da reunião: canal. Só a que está na tela e a que está sendo gravada.
+function ajustarCanais() {
+  const querer = new Set([aberta, ativa].filter((r) => r?.falas));
+  for (const [r, canal] of canais) if (!querer.has(r)) { canal.sair(); canais.delete(r); r.presentes = []; }
+  for (const r of querer) {
+    if (canais.has(r)) continue;
+    canais.set(r, banco.acompanhar(r.id, eu, {
+      aoLigar: () => buscar(r),
+      aoMudar: (tabela, linha) => chegou(r, { [tabela]: [linha] }),
+      aoPresentes: (lista) => { r.presentes = lista; if (aberta === r) mostrarPresentes(); },
+    }));
+  }
+}
+
+/** Busca tudo de novo: ao conectar e, sem conexão ao vivo, de tempos em tempos. */
+async function buscar(r) {
+  try {
+    const [reuniao, falas, anotacoes] = await Promise.all([r === ativa ? null : banco.lerReuniao(r.id), r === ativa ? [] : banco.listarFalas(r.id), banco.listarAnotacoes(r.id)]);
+    chegou(r, { tilibra_reunioes: reuniao ? [reuniao] : [], tilibra_falas: falas, tilibra_anotacoes: anotacoes });
+  } catch { /* tenta de novo no próximo ciclo */ }
+}
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  for (const [r, canal] of canais) if (!canal.ligado) buscar(r);
+}, 15000);
+
+/** Junta por um instante o que chega, para desenhar uma vez só. */
+function chegou(r, novidades) {
+  r.chegando ??= {};
+  for (const [tabela, linhas] of Object.entries(novidades)) (r.chegando[tabela] ??= []).push(...linhas);
+  r.relogioChegada ??= setTimeout(() => {
+    const { tilibra_reunioes: reuniao = [], tilibra_falas: falas = [], tilibra_anotacoes: anotacoes = [] } = r.chegando;
+    r.chegando = r.relogioChegada = undefined;
+    receber(r, reuniao.at(-1), falas, anotacoes);
+  }, 60);
+}
+
+function receber(r, reuniao, falas, anotacoes) {
+  if (!r.falas) return;
+  const naTela = aberta === r;
+  const noFim = pertoDoFim();
+  let pessoas = false;
+  let notas = false;
+  if (reuniao && !mandoEu(r)) {
+    const acabou = r.estado !== 'encerrada' && reuniao.estado === 'encerrada';
+    pessoas = JSON.stringify(reuniao.nomes) !== JSON.stringify(r.nomes);
+    receberReuniao(r, reuniao);
+    // Um comentário feito no último instante pode ter ficado fora do .md que quem gravou mandou.
+    if (acabou && r.mudou) { r.mudou = false; gitDepois(r, 10000); }
+    if (naTela) { mostrarNome(); mostrarSalvo(); }
+    mostrarPastas();
+  }
+  if (!mandoEu(r)) for (const l of falas) pessoas = receberFala(r, l, naTela) || pessoas;
+  for (const l of anotacoes) notas = receberAnotacao(r, l) || notas;
+  if (notas && r === ativa) r.mudou = true;
+  if (!naTela) return;
+  if (pessoas) mostrarPessoas();
+  if (pessoas || notas) mostrarAnotacoes();
+  mostrarAlvo();
+  mostrarEstado();
+  if (pessoas && noFim) irAoFim();
+}
+
+function receberFala(r, l, naTela) {
+  const f = r.falas.find((x) => x.id === l.id);
+  if (f) {
+    if (f.texto === l.texto && f.pessoa === l.pessoa) return false;
+    Object.assign(f, { texto: l.texto, pessoa: l.pessoa, corrigida: l.corrigida });
+    if (naTela) f.dito.textContent = f.texto;
+    return true;
+  }
+  const nova = { id: l.id, inicio: l.inicio, texto: l.texto, pessoa: l.pessoa, corrigida: l.corrigida };
+  const depois = r.falas.findLastIndex((x) => x.inicio <= nova.inicio) + 1;
+  r.falas.splice(depois, 0, nova);
+  if (naTela) $('falas').insertBefore(cardDaFala(nova), $('falas').children[depois] ?? null);
+  return true;
+}
+
+function receberAnotacao(r, l) {
+  // As minhas que ainda estão na fila são mais novas que as do banco.
+  if (l.autor === eu.id && fila.pendentes) return false;
+  const i = r.anotacoes.findIndex((a) => a.id === l.id);
+  if (l.apagada) return i >= 0 && !!r.anotacoes.splice(i, 1);
+  if (i >= 0) return false;
+  r.anotacoes.push(l);
+  r.anotacoes.sort((a, b) => Date.parse(a.criada_em) - Date.parse(b.criada_em));
+  return true;
+}
+
+function mostrarPresentes() {
+  const nomes = (aberta?.presentes ?? []).map((p) => (p.id === eu.id ? `${eu.nome} (você)` : p.nome)).sort((a, b) => a.localeCompare(b, 'pt-BR'));
+  $('presentes').hidden = nomes.length < 2;
+  $('presentes').textContent = `Com a reunião aberta: ${new Intl.ListFormat('pt-BR').format(nomes)}`;
+}
+
+const pertoDoFim = () => { const s = document.scrollingElement; return window.innerHeight + s.scrollTop >= s.scrollHeight - 80; };
+const irAoFim = () => { document.scrollingElement.scrollTop = document.scrollingElement.scrollHeight; };
+
+/** Avisa que a gravação continua de pé. */
+const darSinal = (r) => guardarReuniao(r, 'estado', 'duracao');
+setInterval(() => { if (ativa?.noMicrofone && ativa.estado) darSinal(ativa); }, 30000);
+setInterval(() => { if (aberta && aberta !== ativa && aberta.estado !== 'encerrada') mostrarEstado(); }, 1000);
+
+/** A tela inicial procura reuniões em andamento sozinha. */
+async function procurarAgora() {
+  if (!fila || aberta || document.visibilityState !== 'visible') return;
+  const linhas = await banco.listarAbertas().catch(() => null);
+  if (!linhas) return;
+  if (linhas.some((l) => !achar(l.id))) await atualizarListas().catch(() => {});
+  else for (const r of reunioes) {
+    const l = linhas.find((x) => x.id === r.id);
+    if (l && !mandoEu(r)) receberReuniao(r, l);
+    else if (!l) r.sinal = -Infinity;
+  }
+  mostrarPastas();
+  if (!aberta) mostrarInicio();
+}
+setInterval(procurarAgora, 15000);
 
 function avisar(texto = '') {
   $('aviso').textContent = texto;
@@ -74,13 +211,22 @@ function mostrarPastas() {
       ...notas.map((r) => {
         const a = el('a', { href: `#${r.id}`, textContent: r.nome });
         if (r === aberta) a.ariaCurrent = 'page';
-        if (r === ativa) a.classList.add('ativa');
+        if (r === ativa || viva(r)) a.classList.add('ativa');
         return a;
       }));
   }));
 }
 
 function mostrarInicio() {
+  const agora = reunioes.filter(viva);
+  $('agora').hidden = !agora.length;
+  $('lista-agora').replaceChildren(...agora.map((r) => {
+    const minutos = Math.floor(tempoDe(r) / 60);
+    const quem = r === ativa || minha(r) ? 'Você' : r.dono_nome;
+    return el('li', {}, el('span', {}, `${pastaDe(r)?.nome ?? ''}, ${r.nome}`,
+      el('small', { textContent: `${quem} ${r.estado === 'pausada' ? 'pausou a gravação' : 'está gravando'}, ${minutos ? `${minutos} min` : 'começou agora'}` })),
+      el('a', { className: 'botao', href: `#${r.id}`, textContent: minha(r) ? 'Abrir' : 'Participar', ariaLabel: `${minha(r) ? 'Abrir' : 'Participar de'} ${r.nome}` }));
+  }));
   $('sem-reunioes').hidden = reunioes.length > 0;
   $('recentes').replaceChildren(...reunioes.slice(0, 15).map((r) => {
     const d = new Date(marcosDe(r)[0].relogio);
@@ -96,9 +242,9 @@ async function atualizarListas() {
   eventos = es.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
   reunioes = rs.map((nova) => {
     const atual = achar(nova.id);
-    if (!atual) return nova;
+    if (!atual) return receberReuniao({}, nova);
     // O que está na tela ou esperando envio é mais novo que o banco.
-    return atual === ativa || (minha(atual) && fila.pendentes) ? atual : Object.assign(atual, nova);
+    return atual === ativa || (minha(atual) && fila.pendentes) ? atual : receberReuniao(atual, nova);
   });
   if (ativa && !reunioes.includes(ativa)) reunioes.unshift(ativa);
 }
@@ -140,9 +286,10 @@ function cardDaFala(f) {
     $('comentario').focus();
   } });
   f.notas = el('div', { className: 'notas' });
+  f.dito = el('p', { textContent: f.texto });
   const fala = el('div', { className: 'fala' },
     el('div', { className: 'hora' }, horaMinuto(relogioDe(marcosDe(r), f.inicio)), el('small', { textContent: cronometro(f.inicio) })),
-    el('div', {}, quem, el('p', { textContent: f.texto })), f.comentar);
+    el('div', {}, quem, f.dito), f.comentar);
   f.card = el('li', {}, fala, f.notas);
   return f.card;
 }
@@ -166,7 +313,8 @@ function mostrarAlvo() {
 
 function guardarAnotacao(r, a, apagada = false) {
   fila.por('tilibra_anotacoes', { id: a.id, reuniao_id: r.id, fala_id: a.fala_id, texto: a.texto, criada_em: a.criada_em, apagada });
-  if (r === ativa) r.mudou = true;
+  // Durante a reunião, só o computador que grava manda o .md, para dois não escreverem juntos.
+  if (r === ativa || viva(r)) r.mudou = true;
   else gitDepois(r);
 }
 
@@ -288,25 +436,34 @@ function mostrarEstado() {
   const r = aberta;
   $('voltar-gravacao').hidden = !ativa || ativa === r;
   $('voltar-gravacao').textContent = ativa ? `${fase === 'terminando' ? 'Terminando de transcrever' : 'Gravando'}: ${ativa.nome}. Voltar para ela` : '';
-  document.body.classList.toggle('gravando', !!ativa && fase === 'gravando' && ativa === r);
+  document.body.classList.toggle('gravando', !!ativa && fase === 'gravando' && ativa === r || !!r && r !== ativa && r.estado === 'gravando' && viva(r));
   if (!r) return;
   const aoVivo = r === ativa;
-  const interrompida = !aoVivo && minha(r) && r.estado === 'gravando';
+  const interrompida = !aoVivo && r.estado !== 'encerrada' && !viva(r);
   $('estado').textContent = aoVivo ? { gravando: 'Gravando', pausada: 'Pausada', terminando: 'Terminando de transcrever…' }[fase]
-    : interrompida ? 'Interrompida' : r.estado === 'gravando' ? 'Em gravação' : 'Encerrada';
+    : r.estado === 'encerrada' ? 'Encerrada' : interrompida ? 'Interrompida'
+    : `${minha(r) ? 'Você' : r.dono_nome} ${r.estado === 'pausada' ? 'pausou a gravação' : 'está gravando'}`;
   $('pausar').hidden = !aoVivo || fase === 'terminando';
   $('pausar').textContent = fase === 'pausada' ? 'Retomar' : 'Pausar';
-  $('encerrar').hidden = !(interrompida || (aoVivo && fase !== 'terminando'));
-  $('baixar').hidden = aoVivo || !r.falas?.length;
-  $('tempo').textContent = cronometro(r.duracao);
+  $('encerrar').hidden = !((interrompida && minha(r)) || (aoVivo && fase !== 'terminando'));
+  $('convidar').hidden = aoVivo && !r.estado;
+  $('baixar').hidden = aoVivo || viva(r) || !r.falas?.length;
+  $('tempo').textContent = cronometro(tempoDe(r));
   $('ritmo').hidden = !aoVivo;
   $('preparo').hidden = !aoVivo || gravador.pronto;
   $('vazio').hidden = !r.falas || r.falas.length > 0;
-  $('vazio').textContent = aoVivo ? 'O cronômetro começou. A primeira fala aparece aqui alguns segundos depois de dita.' : 'Esta reunião não tem falas.';
+  $('vazio').textContent = aoVivo ? 'O cronômetro começou. A primeira fala aparece aqui alguns segundos depois de dita.' : viva(r) ? 'As falas aparecem aqui alguns segundos depois de ditas.' : 'Esta reunião não tem falas.';
+}
+
+function mostrarNome() {
+  const r = aberta;
+  document.title = `${r.nome} · Tilibra`;
+  if (document.activeElement !== $('titulo')) $('titulo').value = r.nome;
 }
 
 async function abrir(r) {
   aberta = r;
+  if ($('convite').open) $('convite').close();
   document.body.dataset.tela = r ? 'nota' : 'inicio';
   $('inicio').hidden = !!r;
   $('nota').hidden = $('lado').hidden = !r;
@@ -316,6 +473,8 @@ async function abrir(r) {
   if (!r) {
     mostrarInicio();
     mostrarEstado();
+    ajustarCanais();
+    procurarAgora();
     return;
   }
   pastaAtual = r.evento_id;
@@ -329,10 +488,14 @@ async function abrir(r) {
   $('comentario').value = r.rascunho ?? '';
   $('comentario').disabled = !r.falas;
   $('bloco-anotacoes').hidden = true;
+  mostrarPresentes();
   mostrarEstado();
+  // Quem já abriu continua entrando se depois a reunião ficar só para quem tem o link.
+  if (!minha(r) && !r.entrei) banco.entrarNaReuniao(r.id).then(() => { r.entrei = true; }, () => {});
   if (!r.falas || (r !== ativa && !fila.pendentes)) {
     try {
-      const [falas, anotacoes] = await Promise.all([banco.listarFalas(r.id), banco.listarAnotacoes(r.id)]);
+      const [falas, todas] = await Promise.all([banco.listarFalas(r.id), banco.listarAnotacoes(r.id)]);
+      const anotacoes = todas.filter((a) => !a.apagada);
       Object.assign(r, { falas, anotacoes, alvo: falas.find((f) => f.id === r.alvo?.id) ?? null });
     } catch {
       if (!r.falas) {
@@ -348,12 +511,26 @@ async function abrir(r) {
   mostrarAnotacoes();
   mostrarAlvo();
   mostrarEstado();
+  ajustarCanais();
 }
 
-function seguirEndereco() {
+async function seguirEndereco() {
   avisar();
-  const r = achar(location.hash.slice(1));
-  if (location.hash.length > 1 && !r) avisar('Não encontrei essa reunião.');
+  const id = location.hash.slice(1);
+  let r = achar(id);
+  if (id && !r) {
+    // Pelo link: pode ser nova, ou só para quem tem o link.
+    try {
+      if (/^[0-9a-f-]{36}$/i.test(id) && await banco.entrarNaReuniao(id)) {
+        await atualizarListas();
+        r = achar(id);
+      }
+      if (!r) avisar('Não encontrei essa reunião.');
+    } catch {
+      avisar('Não consegui abrir esta reunião. Confira a internet e abra o link de novo.');
+    }
+    if (location.hash.slice(1) !== id) return;
+  }
   abrir(r ?? null);
 }
 window.addEventListener('hashchange', seguirEndereco);
@@ -374,7 +551,7 @@ $('titulo').addEventListener('change', async () => {
   }
   avisar();
   r.nome = nome;
-  if (aberta === r) { $('titulo').value = nome; document.title = `${nome} · Tilibra`; }
+  if (aberta === r) mostrarNome();
   mostrarPastas();
   mostrarEstado();
   gitDepois(r);
@@ -387,6 +564,45 @@ $('baixar').addEventListener('click', () => {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 });
+
+// ---------- convidar ----------
+
+const linkDe = (r) => `${location.origin}${location.pathname}#${r.id}`;
+$('convidar').addEventListener('click', () => {
+  const r = aberta;
+  const link = linkDe(r);
+  const qr = qrcode(0, 'M');
+  qr.addData(link);
+  qr.make();
+  const n = qr.getModuleCount();
+  const pontos = Array.from({ length: n * n }, (_, i) => [Math.floor(i / n), i % n]).filter(([l, c]) => qr.isDark(l, c));
+  const desenho = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  desenho.setAttribute('d', pontos.map(([l, c]) => `M${c + 4} ${l + 4}h1v1h-1z`).join(''));
+  $('qr').setAttribute('viewBox', `0 0 ${n + 8} ${n + 8}`);
+  $('qr').setAttribute('shape-rendering', 'crispEdges');
+  $('qr').replaceChildren(desenho);
+  $('titulo-convite').textContent = `Convidar para ${r.nome}`;
+  $('link-convite').textContent = link;
+  $('whatsapp').href = `https://wa.me/?text=${encodeURIComponent(`${r.nome} (${pastaDe(r)?.nome ?? ''}): acompanhe e anote por aqui. ${link}`)}`;
+  $('copiar').textContent = 'Copiar link';
+  $('visibilidade').disabled = !minha(r);
+  $('visibilidade').querySelector(`[value="${r.visibilidade}"]`).checked = true;
+  $('convite').showModal();
+});
+$('copiar').addEventListener('click', async () => {
+  try {
+    await navigator.clipboard.writeText(linkDe(aberta));
+    $('copiar').textContent = 'Link copiado';
+  } catch {
+    getSelection().selectAllChildren($('link-convite'));
+    $('copiar').textContent = 'Copie o link selecionado';
+  }
+});
+$('visibilidade').addEventListener('change', (e) => {
+  aberta.visibilidade = e.target.value;
+  guardarReuniao(aberta, 'visibilidade');
+});
+$('fechar-convite').addEventListener('click', () => $('convite').close());
 
 // ---------- nova pasta ----------
 
@@ -445,13 +661,12 @@ const gravador = new Gravador({
     r.mudou = true;
     guardarFala(r, f);
     if (aberta !== r) return;
-    const rolagem = document.scrollingElement;
-    const noFim = window.innerHeight + rolagem.scrollTop >= rolagem.scrollHeight - 80;
+    const noFim = pertoDoFim();
     $('falas').append(cardDaFala(f));
     $('vazio').hidden = true;
     mostrarPessoas();
     mostrarAlvo();
-    if (noFim) rolagem.scrollTop = rolagem.scrollHeight;
+    if (noFim) irAoFim();
   },
   perdido: (inicio) => avisar(`Não consegui transcrever um trecho perto de ${cronometro(inicio)}. O resto continua normal.`),
   ritmo({ audio, segundos, espera }) {
@@ -485,12 +700,17 @@ const gravador = new Gravador({
 
 function fechar(r) {
   r.estado = 'encerrada';
+  r.mudou = false;
   guardarReuniao(r, 'estado', 'duracao', 'marcos');
   mandarAoGit(r);
+  ajustarCanais();
 }
 
 function encerrarAtiva() {
   fase = 'terminando';
+  // Para os outros, o cronômetro para já; "Encerrada" vem quando a última fala estiver escrita.
+  ativa.estado = 'pausada';
+  darSinal(ativa);
   gravador.encerrar();
   mostrarEstado();
 }
@@ -531,7 +751,7 @@ async function comecar(evento_id, arquivo = null) {
       }
     }
     // O microfone vem antes da nota: assim nada do começo se perde e, se ele falhar, não sobra nota vazia.
-    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [], anotacoes: [] };
+    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [], anotacoes: [], noMicrofone: !arquivo };
     ativa = r;
     fase = arquivo ? 'terminando' : 'gravando';
     if (!arquivo) {
@@ -556,6 +776,7 @@ async function comecar(evento_id, arquivo = null) {
     }
     transcrever?.();
     reunioes.unshift(r);
+    if (!arquivo) darSinal(r);
     irPara(r);
   } finally {
     abrindo = false;
@@ -573,12 +794,14 @@ $('voltar-gravacao').addEventListener('click', () => irPara(ativa));
 $('pausar').addEventListener('click', () => {
   if (fase === 'gravando') {
     gravador.pausar();
-    fase = 'pausada';
+    fase = ativa.estado = 'pausada';
+    darSinal(ativa);
   } else {
     ativa.marcos.push({ audio: gravador.segundos, relogio: Date.now() });
     guardarReuniao(ativa, 'marcos');
     gravador.retomar();
-    fase = 'gravando';
+    fase = ativa.estado = 'gravando';
+    darSinal(ativa);
   }
   mostrarEstado();
 });

@@ -3,6 +3,7 @@
 // Precisa da pasta grande/ (modelos do Parakeet), do npm start e do Playwright (variável PLAYWRIGHT).
 import assert from 'node:assert/strict';
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
+import { criarFalso } from './supabase-falso.mjs';
 const raiz = new URL('..', import.meta.url).pathname;
 const modo = process.argv[2] ?? 'arquivo';
 const endereco = process.env.ENDERECO ?? 'http://localhost:5600/';
@@ -18,49 +19,11 @@ const erros = [];
 const t0 = Date.now();
 const passou = () => ((Date.now() - t0) / 1000).toFixed(1);
 
-// ---------- Supabase de mentira ----------
-const EU = '00000000-0000-0000-0000-00000000000a';
-const tabelas = { tilibra_eventos: [], tilibra_reunioes: [], tilibra_falas: [], tilibra_anotacoes: [] };
-const git = [];
-let foraDoAr = false;
-await contexto.route('https://yhholpjhwvkvmmgewxjz.supabase.co/**', async (rota) => {
-  const req = rota.request();
-  const url = new URL(req.url());
-  const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' };
-  const responder = (status, corpo) => rota.fulfill({ status, headers: { ...cors, 'Content-Type': 'application/json' }, body: corpo === undefined ? '' : JSON.stringify(corpo) });
-  if (req.method() === 'OPTIONS') return responder(200, {});
-  if (foraDoAr) return rota.abort();
-  if (url.pathname === '/functions/v1/tilibra-git') {
-    const r = tabelas.tilibra_reunioes.find((x) => x.id === req.postDataJSON().reuniao);
-    git.push({ nome: r.nome, estado: r.estado, nomes: r.nomes, falas: tabelas.tilibra_falas.filter((f) => f.reuniao_id === r.id).length });
-    return responder(200, { arquivo: `x/${r.nome}.md`, salva_em: new Date().toISOString() });
-  }
-  if (!url.pathname.startsWith('/rest/v1/')) return responder(204);
-  const linhas = tabelas[url.pathname.split('/').pop()];
-  const filtros = [...url.searchParams].filter(([, v]) => v.startsWith('eq.')).map(([k, v]) => [k, v.slice(3)]);
-  const bate = (l) => filtros.every(([k, v]) => String(l[k]) === v);
-  const um = req.headers().accept?.includes('pgrst.object');
-  const dar = (r) => responder(200, um ? r[0] : r);
-  if (req.method() === 'GET') return dar(linhas.filter(bate).sort((a, b) => (a.inicio ?? 0) - (b.inicio ?? 0)).slice(Number(url.searchParams.get('offset') ?? 0)).slice(0, 1000));
-  if (req.method() === 'PATCH') return dar(linhas.filter(bate).map((l) => Object.assign(l, req.postDataJSON())));
-  const novas = [req.postDataJSON()].flat().map((l) => {
-    const velha = linhas.find((x) => x.id === l.id);
-    if (velha) return Object.assign(velha, l);
-    const nova = { id: crypto.randomUUID(), ...l, ...(url.pathname.endsWith('reunioes') && { dono: EU, dono_nome: 'Ana', estado: 'gravando', nomes: {}, duracao: 0, criada_em: new Date().toISOString(), arquivo: null, salva_em: null }) };
-    if (url.pathname.endsWith('anotacoes')) Object.assign(nova, { autor: EU, autor_nome: 'Ana' });
-    linhas.push(nova);
-    return nova;
-  });
-  return dar(novas);
-});
-const sessao = (email) => {
-  const b = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-  const exp = Math.floor(Date.now() / 1000) + 86400;
-  return JSON.stringify({ access_token: `${b({ alg: 'HS256' })}.${b({ sub: EU, exp, email })}.x`, refresh_token: 'x', token_type: 'bearer', expires_in: 86400, expires_at: exp, user: { id: EU, email, user_metadata: { full_name: 'Ana' }, app_metadata: {} } });
-};
+const { tabelas, git, rede, instalar, sessao, EU } = criarFalso();
+await instalar(contexto);
 
 const p = await contexto.newPage();
-p.on('console', (m) => m.type() === 'error' && !foraDoAr && erros.push(m.text().slice(0, 300)));
+p.on('console', (m) => m.type() === 'error' && !rede.foraDoAr && erros.push(m.text().slice(0, 300)));
 p.on('pageerror', (e) => erros.push(`EXCEÇÃO ${e.message.slice(0, 300)}`));
 p.on('dialog', (d) => d.accept());
 
@@ -69,10 +32,10 @@ await p.goto(endereco);
 await p.waitForSelector('#google');
 assert.ok(await p.evaluate(() => self.crossOriginIsolated));
 await p.screenshot(foto('1-entrar'));
-await p.evaluate((s) => localStorage.setItem('tilibra-sessao', s), sessao('ana@outra.com'));
+await p.evaluate((s) => localStorage.setItem('tilibra-sessao', s), sessao(EU, 'Ana', 'ana@outra.com'));
 await p.reload();
 await p.getByText('Essa conta não é da EXP').waitFor();
-await p.evaluate((s) => localStorage.setItem('tilibra-sessao', s), sessao('ana@exp.rec.br'));
+await p.evaluate((s) => localStorage.setItem('tilibra-sessao', s), sessao(EU, 'Ana'));
 await p.reload();
 await p.waitForSelector('#sem-reunioes:not([hidden])');
 
@@ -93,7 +56,7 @@ console.log('pronto', passou(), 'threads', await p.evaluate(() => document.body.
 if (modo === 'microfone') {
   await p.waitForSelector('#falas li:nth-child(2)', { timeout: 30000 });
   // Sem internet no meio da reunião: nada pode se perder.
-  foraDoAr = true;
+  rede.foraDoAr = true;
   await p.waitForSelector('#falas li:nth-child(4)', { timeout: 30000 });
   assert.match(await p.textContent('#salvo'), /Sem conexão/);
   // Começa a escrever, chega outra fala, e o comentário fica na fala em que começou.
@@ -107,7 +70,7 @@ if (modo === 'microfone') {
   await p.keyboard.press('Enter');
   assert.equal(await p.locator('#falas li:has(.nota) .fala p').first().textContent(), antes);
   assert.equal(await p.inputValue('#comentario'), '');
-  foraDoAr = false;
+  rede.foraDoAr = false;
   await p.click('#pausar');
   await p.waitForFunction(() => document.querySelector('#estado').textContent === 'Pausada');
   await p.click('#pausar');

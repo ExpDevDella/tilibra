@@ -37,6 +37,10 @@
     <button id="voltar-gravacao" class="faixa" hidden></button>
 
     <section id="inicio">
+      <div id="agora" class="caixa" hidden>
+        <h2>Acontecendo agora</h2>
+        <ul id="lista-agora"></ul>
+      </div>
       <h1>Reuniões recentes</h1>
       <p id="sem-reunioes" class="vazio" hidden>Nenhuma reunião ainda. Clique em Nova anotação para começar a primeira.</p>
       <ul id="recentes"></ul>
@@ -54,11 +58,13 @@
         <div class="linha">
           <span id="estado"></span>
           <output id="tempo">00:00:00</output>
+          <button id="convidar">Convidar</button>
           <button id="pausar">Pausar</button>
           <button id="encerrar">Encerrar</button>
           <button id="baixar">Baixar .md</button>
         </div>
       </header>
+      <p id="presentes" class="suave" hidden></p>
       <div id="preparo" class="caixa" hidden>
         <p id="texto-preparo" aria-live="polite"></p>
         <progress id="barra" max="1" value="0" aria-label="Preparação da transcrição"></progress>
@@ -93,6 +99,23 @@
     <p id="erro-pasta" class="aviso" role="alert" hidden></p>
     <div class="linha"><button id="criar-pasta" class="principal" type="submit">Criar pasta</button><button id="cancelar-pasta" type="button">Cancelar</button></div>
   </form>
+</dialog>
+<dialog id="convite" aria-labelledby="titulo-convite">
+  <div class="convite">
+    <svg id="qr" role="img" aria-label="QR code do link da reunião"></svg>
+    <div>
+      <h2 id="titulo-convite"></h2>
+      <p id="link-convite" class="suave"></p>
+      <div class="linha"><a id="whatsapp" class="botao" target="_blank" rel="noopener noreferrer">Enviar pelo WhatsApp</a><button id="copiar">Copiar link</button></div>
+      <fieldset id="visibilidade">
+        <legend>Quem encontra esta reunião</legend>
+        <label><input type="radio" name="visibilidade" value="equipe">Toda a equipe da EXP</label>
+        <label><input type="radio" name="visibilidade" value="link">Só quem tem o link</label>
+      </fieldset>
+      <p class="suave">Para abrir, é preciso entrar com uma conta @exp.rec.br.</p>
+      <button id="fechar-convite">Fechar</button>
+    </div>
+  </div>
 </dialog>
 <script type="module" src="app.js"></script>
 </body>
