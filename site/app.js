@@ -349,8 +349,8 @@ $('comentario').addEventListener('input', () => {
   if (!r.rascunho) r.alvoAutomatico = false;
   mostrarAlvo();
 });
-$('comentario').addEventListener('keydown', (e) => {
-  if (e.key !== 'Enter' || e.isComposing) return;
+// É um formulário porque o teclado do Android não avisa a tecla Enter; ele só envia formulários.
+$('anotar').addEventListener('submit', (e) => {
   e.preventDefault();
   const r = aberta;
   const alvo = alvoDe(r);
@@ -364,6 +364,8 @@ $('comentario').addEventListener('keydown', (e) => {
   r.alvoAutomatico = false;
   mostrarAnotacoes();
   mostrarAlvo();
+  $('comentario').focus();
+  alvo.notas.lastElementChild?.scrollIntoView({ block: 'nearest' });
 });
 
 function linhaDaVoz(r) {
