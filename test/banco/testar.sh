@@ -10,6 +10,6 @@ $U "$B/initdb" -D "$D/d" -A trust -E UTF8 --locale=C.UTF-8 >/dev/null
 $U "$B/pg_ctl" -D "$D/d" -o "-k $D -c listen_addresses=''" -w start >/dev/null
 P="$U psql -h $D -d postgres -qAt -v ON_ERROR_STOP=1"
 $P < preparo.sql
-$P < ../../supabase/migrations/20261222000000_tilibra_base.sql
+for m in ../../supabase/migrations/*.sql; do $P < "$m"; done
 $P < permissoes.sql | tail -1
-$P < ../../supabase/desfazer_tilibra_base.sql
+$P < ../../supabase/desfazer_tilibra.sql

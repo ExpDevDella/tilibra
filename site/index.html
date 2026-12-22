@@ -71,9 +71,18 @@
   </main>
 
   <aside id="lado" hidden>
+    <h2>Anotar</h2>
+    <div id="alvo"><span id="rotulo-alvo"></span><p id="texto-alvo"></p></div>
+    <label for="comentario">Seu comentário</label>
+    <input id="comentario" maxlength="2000" autocomplete="off" placeholder="Escreva e aperte Enter">
     <h2>Quem está falando</h2>
     <p id="sem-vozes" class="suave">As vozes aparecem aqui conforme cada pessoa fala.</p>
     <div id="vozes"></div>
+    <div id="bloco-anotacoes" hidden>
+      <h2>Anotações desta reunião</h2>
+      <label id="filtro"><input id="so-minhas" type="checkbox"> Ver só as minhas</label>
+      <ul id="anotacoes"></ul>
+    </div>
   </aside>
 </div>
 

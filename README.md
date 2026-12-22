@@ -4,13 +4,14 @@ Anotação de reuniões: ouve, transcreve, separa quem falou e marca a hora de c
 
 A transcrição roda no navegador: não há serviço pago, e o áudio não sai do computador de quem grava nem é guardado. O texto fica no Supabase da EXP e, em `.md`, no repositório privado `tilibra-notas`.
 
-Prontas: etapa 1 (voz) e etapa 2 (login, pastas e notas). Faltam os comentários, a reunião compartilhada ao vivo e o celular.
+Prontas: etapa 1 (voz) e etapa 2 (login, pastas e notas). Etapa 3: comentários presos a cada fala. Faltam a reunião compartilhada ao vivo e o celular.
 
 ## Usar
 
 1. Entre com a conta Google @exp.rec.br, no Chrome do computador.
 2. Crie uma pasta para o evento e clique em **Nova anotação**. A gravação começa na hora; no primeiro uso, o navegador baixa cerca de 700 MB antes de mostrar o texto.
-3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome e clique no título para renomear.
+3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome (vozes com o mesmo nome viram uma pessoa só) e clique no título para renomear.
+4. Para comentar, escreva no painel **Anotar** e aperte Enter. O comentário vai para a última fala, ou para a que você escolher em **Comentar**.
 
 ## Desenvolver
 
@@ -41,7 +42,7 @@ O `sw.js` acrescenta os cabeçalhos que liberam o uso de vários núcleos do pro
 
 ## Dados
 
-- `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo; só quem gravou muda a reunião. `supabase/desfazer_tilibra_base.sql` remove tudo.
+- `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo; só quem gravou muda a reunião. Todos podem anotar, e cada um só apaga as próprias anotações. `supabase/desfazer_tilibra.sql` remove tudo.
 - `site/fila.js`: o que ainda não chegou ao banco fica guardado no aparelho e é reenviado.
 - `supabase/functions/tilibra-git`: grava o `.md` no Git. Usa o segredo `TILIBRA_GITHUB_TOKEN`, uma chave do GitHub que só acessa `tilibra-notas` (*Contents: Read and write*). A chave fica só no Supabase, nunca neste repositório.
 - No Supabase, em *Authentication > URL Configuration*, o endereço `https://expdevdella.github.io/tilibra/` precisa estar em *Redirect URLs*.

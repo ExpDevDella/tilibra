@@ -57,7 +57,7 @@ nav { background: var(--painel); border-right: 1px solid var(--linha); padding: 
 #recentes small { display: block; color: var(--suave); font-size: 13px; }
 .faixa { background: #3a3350; border-color: transparent; justify-content: flex-start; text-align: left; }
 .voltar { display: none; }
-#nota header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
+#nota header { position: sticky; top: 0; z-index: 1; background: var(--fundo); padding: 12px 0; margin: -12px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .titulo { flex: 1 1 260px; min-width: 0; }
 #titulo { font-size: 28px; line-height: 1.2; font-weight: 600; background: transparent; border-color: transparent; padding: 0 8px; margin-left: -9px; text-overflow: ellipsis; }
 #titulo:not(:read-only):hover, #titulo:not(:read-only):focus { border-color: var(--borda); }
@@ -67,7 +67,13 @@ output { font-size: 24px; }
 .gravando #estado::before { background: #f87171; }
 #ritmo:empty { display: none; }
 #falas { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-#falas li { background: var(--card); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 16px; display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 14px; }
+#falas .fala { background: var(--card); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 16px; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 0 14px; align-items: start; }
+#falas .alvo .fala { border-color: var(--roxo); }
+.comentar { font-size: 13px; padding: 0 8px; margin: -6px -8px 0 0; }
+.nota { background: #3a3350; border-left: 3px solid var(--roxo); border-radius: 0 8px 8px 0; padding: 8px 16px; margin: 6px 0 0 28px; font-size: 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+.nota small { color: #cfc4fb; font-size: 12px; font-weight: 600; grid-column: 1; }
+.nota p { grid-column: 1; }
+.nota button { grid-area: 1 / 2 / 3 / 3; align-self: center; font-size: 13px; padding: 0 8px; }
 #falas p { overflow-wrap: anywhere; }
 .hora { color: var(--roxo-claro); }
 .hora small { display: block; color: var(--suave); font-size: 12px; }
@@ -76,10 +82,23 @@ select.quem { width: auto; max-width: 100%; min-height: 36px; padding: 0 8px; ma
 select.quem:hover, select.quem:focus { border-color: var(--borda); }
 option { color: var(--texto); background: var(--painel); }
 
-/* vozes */
-#lado { background: var(--painel); border-left: 1px solid var(--linha); padding: 24px 20px; display: flex; flex-direction: column; gap: 14px; }
+/* lado: anotar e vozes */
+#alvo { border: 1px solid var(--roxo); border-radius: 8px; padding: 12px; font-size: 14px; }
+#alvo span { color: #cfc4fb; font-size: 13px; }
+#texto-alvo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
+label[for="comentario"] { font-size: 14px; font-weight: 500; margin-bottom: -8px; }
+#lado h2:not(:first-child) { margin-top: 12px; }
+#filtro { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; }
+#filtro input { width: 18px; min-height: 18px; height: 18px; flex: none; accent-color: var(--roxo); }
+#anotacoes { list-style: none; padding: 0; }
+#anotacoes button { width: 100%; justify-content: flex-start; align-items: baseline; text-align: left; padding: 10px 0; border: 0; border-top: 1px solid var(--linha); border-radius: 0; font-size: 14px; font-weight: 400; color: var(--texto); }
+#anotacoes button > :last-child { min-width: 0; overflow-wrap: anywhere; }
+#anotacoes small { display: block; color: #cfc4fb; font-size: 12px; font-weight: 600; }
+#lado { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--painel); border-left: 1px solid var(--linha); padding: 24px 20px; display: flex; flex-direction: column; gap: 14px; }
 #vozes { display: flex; flex-direction: column; gap: 12px; }
 #vozes label { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--cor); }
+.juntas { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 62px; }
+.juntas button { font-size: 13px; padding: 0 4px; }
 #vozes input:read-only { border-color: transparent; }
 
 dialog { width: min(420px, calc(100vw - 32px)); background: var(--painel); color: var(--texto); border: 1px solid var(--borda); border-radius: 12px; padding: 24px; }
@@ -87,16 +106,19 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 dialog form { display: flex; flex-direction: column; gap: 14px; }
 
 @media (max-width: 1080px) {
-  [data-tela="nota"] #sistema { grid-template-columns: 220px minmax(0, 1fr); }
-  #lado { grid-column: 2; border-left: 0; border-top: 1px solid var(--linha); }
+  [data-tela="nota"] #sistema { grid-template-columns: 200px minmax(0, 1fr) 270px; }
+  #sistema > main { padding: 24px 20px 48px; }
 }
-@media (max-width: 760px) {
+@media (max-width: 860px) {
   [data-tela="inicio"] #sistema, [data-tela="nota"] #sistema { display: block; }
   [data-tela="nota"] nav { display: none; }
   nav { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--linha); }
   .voltar { display: flex; align-items: center; min-height: 44px; }
   #sistema > main { padding: 16px 16px 32px; }
-  #falas li { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  #lado { position: static; height: auto; border-left: 0; border-top: 1px solid var(--linha); }
+  #nota header { position: static; }
+  #falas .fala { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  #falas .fala > :nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
   .hora small { display: inline; margin-left: 10px; }
   select.quem { min-height: 44px; }
 }

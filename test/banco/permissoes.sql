@@ -34,9 +34,21 @@ select pg_temp.linhas($$update tilibra_reunioes set nome = 'X'$$, 0);
 select pg_temp.linhas($$update tilibra_falas set texto = 'X'$$, 0);
 select pg_temp.barra($$insert into tilibra_falas (id, reuniao_id, inicio, texto, pessoa) values (gen_random_uuid(), '10000000-0000-0000-0000-000000000001', 1, 'X', 0)$$);
 
+-- Mas anota em qualquer reunião, e só mexe nas próprias anotações.
+insert into tilibra_anotacoes (id, reuniao_id, fala_id, texto, apagada, criada_em) values ('30000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'Pedir orçamento', false, now());
+insert into tilibra_anotacoes (id, reuniao_id, fala_id, texto, apagada, criada_em) values ('30000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'Pedir orçamento', true, now())
+  on conflict (id) do update set reuniao_id = excluded.reuniao_id, fala_id = excluded.fala_id, texto = excluded.texto, apagada = excluded.apagada, criada_em = excluded.criada_em;
+select pg_temp.linhas($$select 1 from tilibra_anotacoes where autor_nome = 'Pessoa b' and apagada$$, 1);
+select pg_temp.barra($$update tilibra_anotacoes set autor_nome = 'Outra'$$);
+select pg_temp.sou('a', 'ana@exp.rec.br');
+select pg_temp.linhas('select 1 from tilibra_anotacoes', 1);
+select pg_temp.linhas($$update tilibra_anotacoes set texto = 'X'$$, 0);
+
 -- Conta de fora, e-mail parecido e cadastro sem Google não veem nem criam nada.
 select pg_temp.sou('c', 'carla@gmail.com');
 select pg_temp.linhas('select 1 from tilibra_eventos', 0);
+select pg_temp.linhas('select 1 from tilibra_anotacoes', 0);
+select pg_temp.barra($$insert into tilibra_anotacoes (id, reuniao_id, fala_id, texto) values (gen_random_uuid(), '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'X')$$);
 select pg_temp.barra($$insert into tilibra_eventos (nome) values ('Y')$$);
 select pg_temp.sou('c', 'carla@xexp.rec.br');
 select pg_temp.linhas('select 1 from tilibra_reunioes', 0);

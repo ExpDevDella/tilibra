@@ -2,10 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Fila } from '../site/fila.js';
-import { cronometro, nomeValido, paraMarkdown, relogioDe } from '../site/nota.js';
+import { cronometro, juntarVozes, nomeValido, paraMarkdown, relogioDe } from '../site/nota.js';
 import { casarRevisao } from '../site/revisao.js';
 import { codigoDoGit, gravar } from '../supabase/functions/tilibra-git/git.js';
-import { juntarPalavras, lerVocabulario } from '../site/motor/transcritor.js';
+import { deOutrosAlfabetos, juntarPalavras, lerVocabulario } from '../site/motor/transcritor.js';
 import { repartir } from '../site/motor/falas.js';
 import { Pessoas, reagrupar } from '../site/motor/vozes.js';
 import { Escuta } from '../site/motor/escuta.js';
@@ -36,8 +36,21 @@ test('markdown leva horário, pessoa e texto', () => {
   assert.match(md, /\*\*14:31\*\* `00:11:38` \*\*Ana:\*\* Bom dia\./);
 });
 
+test('anotações ficam logo abaixo da fala, no formato do Obsidian', () => {
+  const md = paraMarkdown({
+    evento: 'E', reuniao: 'R', marcos: [{ audio: 0, relogio: 0 }], nomes: {},
+    falas: [{ id: 'a', inicio: 0, texto: 'Um.', pessoa: 0 }, { id: 'b', inicio: 5, texto: 'Dois.', pessoa: 1 }],
+    anotacoes: [{ fala_id: 'a', autor_nome: 'Ana', texto: 'Ver preço' }, { fala_id: 'a', autor_nome: 'Bia', texto: 'linha 1\nlinha 2' }],
+  });
+  assert.match(md, /Um\.\n\n> \[!note\] Ana\n> Ver preço\n\n> \[!note\] Bia\n> linha 1\n> linha 2\n\n.*Dois\./);
+});
+
 test('vocabulário aceita símbolo com espaço no fim da linha', () => {
   assert.deepEqual(lerVocabulario('<unk> 0\n▁a 1\n<blk> 2\n'), ['<unk>', '▁a', '<blk>']);
+});
+
+test('só sobram pedaços do nosso alfabeto', () => {
+  assert.deepEqual(deOutrosAlfabetos(['<unk>', '▁ção', '▁п', 'é', '▁τ', '10', '?', '<blk>']), [2, 4]);
 });
 
 test('pedaços viram palavras e marcas de controle somem', () => {
@@ -113,6 +126,12 @@ test('a função do Git leva a mesma versão do formato da nota', () => {
 test('nome de pasta e reunião serve como arquivo', () => {
   for (const n of ['Evento 1', 'Reunião de São João', 'Ação & cia (2026)', 'v1.2 final']) assert.ok(nomeValido(n), n);
   for (const n of ['', ' x', 'x ', 'a/b', '../x', '.git', 'fim.', 'a:b', 'a\\b', 'a#b', '[x]', 'a\nb', 'x'.repeat(81)]) assert.ok(!nomeValido(n), JSON.stringify(n));
+});
+
+test('vozes com o mesmo nome viram uma pessoa', () => {
+  assert.deepEqual(juntarVozes({ 0: 'João', 2: ' joao ' }, [2, 1, 0, 2]), [[0, 2], [1]]);
+  assert.deepEqual(juntarVozes({ 1: 'Pessoa 1' }, [0, 1]), [[0, 1]]);
+  assert.deepEqual(juntarVozes({}, [0, 1]), [[0], [1]]);
 });
 
 test('revisão mantém os nomes já dados e o que foi corrigido à mão', () => {

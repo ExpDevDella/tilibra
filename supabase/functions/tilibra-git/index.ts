@@ -1,5 +1,6 @@
 // Grava uma reunião em .md no repositório privado de notas.
-// Lê com o login de quem chamou (as permissões do banco valem) e só aceita o dono da reunião.
+// Lê com o login de quem chamou (as permissões do banco valem) e qualquer pessoa da EXP pode pedir,
+// porque o conteúdo vem sempre do banco.
 // Segredo usado: TILIBRA_GITHUB_TOKEN, uma chave que só acessa o repositório de notas.
 import { createClient } from 'jsr:@supabase/supabase-js@2';
 import { gravar } from './git.js';
@@ -32,23 +33,28 @@ Deno.serve(async (req: Request) => {
     const { data: reuniao, error } = await banco.from('tilibra_reunioes').select('*, evento:tilibra_eventos(nome)').eq('id', id).maybeSingle();
     if (error) throw error;
     if (!reuniao) return responder(404, { erro: 'nao_existe' });
-    if (reuniao.dono !== user.id) return responder(403, { erro: 'nao_e_dono' });
 
     const token = Deno.env.get('TILIBRA_GITHUB_TOKEN');
     if (!token) return responder(503, { erro: 'sem_chave' });
 
     // O Supabase devolve no máximo 1000 linhas por vez.
-    const falas = [];
-    for (let de = 0; ; de += 1000) {
-      const r = await banco.from('tilibra_falas').select('inicio, texto, pessoa').eq('reuniao_id', id).order('inicio').order('id').range(de, de + 999);
-      if (r.error) throw r.error;
-      falas.push(...r.data);
-      if (r.data.length < 1000) break;
-    }
+    const todas = async (consulta: () => any) => {
+      const linhas: any[] = [];
+      for (;;) {
+        const r = await consulta().range(linhas.length, linhas.length + 999);
+        if (r.error) throw r.error;
+        linhas.push(...r.data);
+        if (r.data.length < 1000) return linhas;
+      }
+    };
+    const [falas, anotacoes] = await Promise.all([
+      todas(() => banco.from('tilibra_falas').select('id, inicio, texto, pessoa').eq('reuniao_id', id).order('inicio').order('id')),
+      todas(() => banco.from('tilibra_anotacoes').select('fala_id, autor_nome, texto').eq('reuniao_id', id).eq('apagada', false).order('criada_em').order('id')),
+    ]);
 
     const caminho = `${reuniao.evento.nome}/${reuniao.nome}.md`;
     const marcos = reuniao.marcos.length ? reuniao.marcos : [{ audio: 0, relogio: Date.parse(reuniao.criada_em) }];
-    const texto = paraMarkdown({ evento: reuniao.evento.nome, reuniao: reuniao.nome, falas, marcos, nomes: reuniao.nomes });
+    const texto = paraMarkdown({ evento: reuniao.evento.nome, reuniao: reuniao.nome, falas, marcos, nomes: reuniao.nomes, anotacoes });
     await gravar({ repositorio: REPOSITORIO, token, caminho, anterior: reuniao.arquivo, texto });
 
     const servico = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });

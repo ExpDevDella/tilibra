@@ -15,6 +15,12 @@ export const nomeValido = (nome) => nome === nome.trim() && nome.length > 0 && n
 /** nomes: { "0": "Ana" }. Sem nome, a voz é "Pessoa N". */
 export const nomeDaVoz = (nomes, pessoa) => (nomes?.[pessoa] ?? '').trim() || `Pessoa ${pessoa + 1}`;
 
+/** Vozes com o mesmo nome são a mesma pessoa. Ignora maiúsculas e acentos. Devolve [[0, 2], [1]], na ordem das vozes. */
+export function juntarVozes(nomes, pessoas) {
+  const chave = (p) => nomeDaVoz(nomes, p).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return [...Map.groupBy([...new Set(pessoas)].sort((a, b) => a - b), chave).values()];
+}
+
 /** Horário do relógio de um instante da gravação. marcos: [{ audio, relogio }], um a cada início ou retomada. */
 export function relogioDe(marcos, segundos) {
   let m = marcos[0];
@@ -22,8 +28,8 @@ export function relogioDe(marcos, segundos) {
   return new Date(m.relogio + (segundos - m.audio) * 1000);
 }
 
-/** Texto do arquivo .md. falas: [{ inicio, texto, pessoa }]; nomes: { "0": "Ana" }. */
-export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes }) {
+/** Texto do arquivo .md. falas: [{ id, inicio, texto, pessoa }]; nomes: { "0": "Ana" }; anotacoes: [{ fala_id, autor_nome, texto }]. */
+export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes, anotacoes = [] }) {
   const d = new Date(marcos[0].relogio);
   const texto = (s) => JSON.stringify(s);
   const nomes = [...new Set(falas.map((f) => nomeDaVoz(vozes, f.pessoa)))];
@@ -36,6 +42,10 @@ export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes }) {
     `pessoas: [${nomes.map(texto).join(', ')}]`,
     '---',
   ].join('\n');
-  const corpo = falas.map((f) => `**${horaMinuto(relogioDe(marcos, f.inicio))}** \`${cronometro(f.inicio)}\` **${nomeDaVoz(vozes, f.pessoa)}:** ${f.texto}`);
+  const daFala = Map.groupBy(anotacoes, (a) => a.fala_id);
+  const corpo = falas.flatMap((f) => [
+    `**${horaMinuto(relogioDe(marcos, f.inicio))}** \`${cronometro(f.inicio)}\` **${nomeDaVoz(vozes, f.pessoa)}:** ${f.texto}`,
+    ...(daFala.get(f.id) ?? []).map((a) => `> [!note] ${a.autor_nome}\n${a.texto.split('\n').map((l) => `> ${l}`).join('\n')}`),
+  ]);
   return [topo, ...corpo].join('\n\n') + '\n';
 }

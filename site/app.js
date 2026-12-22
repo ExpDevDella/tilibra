@@ -1,7 +1,7 @@
 import * as banco from './banco.js';
 import { Fila } from './fila.js';
 import { Gravador } from './gravador.js';
-import { cronometro, dataDe, horaMinuto, nomeDaVoz, nomeValido, paraMarkdown, relogioDe } from './nota.js';
+import { cronometro, dataDe, horaMinuto, juntarVozes, nomeDaVoz, nomeValido, paraMarkdown, relogioDe } from './nota.js';
 import { casarRevisao } from './revisao.js';
 
 const CORES = ['#93c5fd', '#fdba74', '#86efac', '#f9a8d4', '#fde047', '#5eead4', '#fca5a5', '#d8b4fe'];
@@ -105,10 +105,20 @@ async function atualizarListas() {
 
 // ---------- nota ----------
 
-function preencherPessoas(select, fala) {
-  const total = Math.max(...aberta.falas.map((f) => f.pessoa)) + 1;
-  select.replaceChildren(...Array.from({ length: total }, (_, p) => new Option(nomeDaVoz(aberta.nomes, p), p, false, p === fala.pessoa)), ...(total < 100 ? [new Option('Outra pessoa', total)] : []));
-  select.style.setProperty('--cor', corDe(fala.pessoa));
+/** Os cards mostram uma pessoa só para vozes com o mesmo nome. */
+function mostrarNomes() {
+  const r = aberta;
+  const total = Math.max(-1, ...r.falas.map((f) => f.pessoa)) + 1;
+  const grupos = juntarVozes(r.nomes, Array.from({ length: total }, (_, p) => p));
+  const primeira = Object.fromEntries(grupos.flatMap((g) => g.map((p) => [p, g[0]])));
+  for (const { quem, pessoa } of r.falas) {
+    quem.style.setProperty('--cor', corDe(primeira[pessoa]));
+    if (quem.tagName !== 'SELECT') quem.textContent = nomeDaVoz(r.nomes, pessoa);
+    else {
+      quem.replaceChildren(...grupos.map(([p]) => new Option(nomeDaVoz(r.nomes, p), p, false, p === primeira[pessoa])),
+        ...(total < 100 ? [new Option('Outra pessoa', total)] : []));
+    }
+  }
 }
 
 function cardDaFala(f) {
@@ -124,37 +134,154 @@ function cardDaFala(f) {
     } });
   } else quem = el('div', { className: 'quem' });
   f.quem = quem;
-  return el('li', {},
+  f.comentar = el('button', { className: 'texto comentar', onclick: () => {
+    r.alvo = f;
+    mostrarAlvo();
+    $('comentario').focus();
+  } });
+  f.notas = el('div', { className: 'notas' });
+  const fala = el('div', { className: 'fala' },
     el('div', { className: 'hora' }, horaMinuto(relogioDe(marcosDe(r), f.inicio)), el('small', { textContent: cronometro(f.inicio) })),
-    el('div', {}, quem, el('p', { textContent: f.texto })));
+    el('div', {}, quem, el('p', { textContent: f.texto })), f.comentar);
+  f.card = el('li', {}, fala, f.notas);
+  return f.card;
+}
+
+// ---------- anotações ----------
+
+/** Sem escolha, o comentário vai para a última fala. */
+const alvoDe = (r) => r.alvo ?? r.falas?.at(-1);
+
+function mostrarAlvo() {
+  const r = aberta;
+  const alvo = alvoDe(r);
+  $('rotulo-alvo').textContent = !alvo ? 'Aguardando a primeira fala' : `${r.alvo ? 'Na fala' : 'Na última fala'}, ${horaMinuto(relogioDe(marcosDe(r), alvo.inicio))}`;
+  $('texto-alvo').textContent = alvo?.texto ?? 'O comentário fica preso à fala selecionada.';
+  for (const f of r.falas ?? []) {
+    f.card.classList.toggle('alvo', f === alvo);
+    f.comentar.textContent = f === alvo ? 'Selecionada' : 'Comentar';
+    f.comentar.ariaPressed = String(f === alvo);
+  }
+}
+
+function guardarAnotacao(r, a, apagada = false) {
+  fila.por('tilibra_anotacoes', { id: a.id, reuniao_id: r.id, fala_id: a.fala_id, texto: a.texto, criada_em: a.criada_em, apagada });
+  if (r === ativa) r.mudou = true;
+  else gitDepois(r);
+}
+
+function mostrarAnotacoes() {
+  const r = aberta;
+  $('bloco-anotacoes').hidden = !r.anotacoes.length;
+  $('filtro').hidden = r.anotacoes.every((a) => a.autor === eu.id) || r.anotacoes.every((a) => a.autor !== eu.id);
+  const visiveis = r.anotacoes.filter((a) => a.autor === eu.id || $('filtro').hidden || !$('so-minhas').checked);
+  const daFala = Map.groupBy(visiveis, (a) => a.fala_id);
+  for (const f of r.falas) {
+    f.notas.replaceChildren(...(daFala.get(f.id) ?? []).map((a) => el('div', { className: 'nota' },
+      el('small', { textContent: a.autor === eu.id ? 'Minha anotação' : a.autor_nome }), el('p', { textContent: a.texto }),
+      ...(a.autor === eu.id ? [el('button', { className: 'texto', textContent: 'Apagar', ariaLabel: `Apagar a anotação: ${a.texto}`, onclick: () => {
+        r.anotacoes = r.anotacoes.filter((x) => x !== a);
+        guardarAnotacao(r, a, true);
+        mostrarAnotacoes();
+      } })] : []))));
+  }
+  $('anotacoes').replaceChildren(...r.falas.flatMap((f) => (daFala.get(f.id) ?? []).map((a) => el('li', {},
+    el('button', { className: 'texto', onclick: () => f.card.scrollIntoView({ block: 'center', behavior: 'smooth' }) },
+      el('span', { className: 'hora', textContent: horaMinuto(relogioDe(marcosDe(r), f.inicio)) }),
+      el('span', {}, ...(a.autor === eu.id ? [] : [el('small', { textContent: a.autor_nome })]), a.texto))))));
+}
+$('so-minhas').addEventListener('change', mostrarAnotacoes);
+
+$('comentario').addEventListener('input', () => {
+  // Começou a escrever: o comentário fica nesta fala, mesmo que outras cheguem.
+  const r = aberta;
+  if (!r.rascunho && !r.alvo) { r.alvo = alvoDe(r); r.alvoAutomatico = true; }
+  r.rascunho = $('comentario').value;
+  if (!r.rascunho && r.alvoAutomatico) r.alvo = null;
+  if (!r.rascunho) r.alvoAutomatico = false;
+  mostrarAlvo();
+});
+$('comentario').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault();
+  const r = aberta;
+  const alvo = alvoDe(r);
+  const texto = $('comentario').value.trim();
+  if (!texto || !alvo) return;
+  const a = { id: crypto.randomUUID(), fala_id: alvo.id, autor: eu.id, autor_nome: eu.nome, texto, criada_em: new Date().toISOString() };
+  r.anotacoes.push(a);
+  guardarAnotacao(r, a);
+  $('comentario').value = r.rascunho = '';
+  r.alvo = null;
+  r.alvoAutomatico = false;
+  mostrarAnotacoes();
+  mostrarAlvo();
+});
+
+function linhaDaVoz(r) {
+  const linha = el('div', { className: 'voz' });
+  const mudou = () => {
+    guardarReuniao(r, 'nomes');
+    if (r === ativa) r.mudou = true;
+    else gitDepois(r);
+  };
+  const campo = el('input', { maxLength: 60, readOnly: !minha(r), autocomplete: 'off',
+    oninput: () => {
+      r.nomes = { ...r.nomes, ...Object.fromEntries(linha.vozes.map((p) => [p, campo.value])) };
+      mudou();
+      mostrarNomes();
+    },
+    // Só junta quando a pessoa termina de escrever: "Ana" pode ser o começo de "Anabela".
+    onchange: () => {
+      const grupo = juntarVozes(r.nomes, r.falas.map((f) => f.pessoa)).find((g) => g.includes(linha.vozes[0]));
+      if (grupo && grupo.length > linha.vozes.length) {
+        const nome = nomeDaVoz(r.nomes, grupo.find((p) => !linha.vozes.includes(p)));
+        r.nomes = { ...r.nomes, ...Object.fromEntries(grupo.map((p) => [p, nome])) };
+        mudou();
+      }
+      campo.blur();
+      mostrarPessoas();
+    },
+    onkeydown: (e) => { if (e.key === 'Enter') campo.blur(); } });
+  const rotulo = el('span');
+  const juntas = el('span', { className: 'suave' });
+  const separar = el('button', { className: 'texto', textContent: 'Separar', onclick: () => {
+    r.nomes = { ...r.nomes, ...Object.fromEntries(linha.vozes.slice(1).map((p) => [p, ''])) };
+    mudou();
+    mostrarPessoas();
+  } });
+  linha.append(el('label', {}, rotulo, campo), el('div', { className: 'juntas' }, juntas, separar));
+  linha.mostrar = (vozes) => {
+    linha.vozes = vozes;
+    linha.style.setProperty('--cor', corDe(vozes[0]));
+    rotulo.textContent = `Voz ${vozes[0] + 1}`;
+    campo.placeholder = `Pessoa ${vozes[0] + 1}`;
+    if (document.activeElement !== campo) campo.value = r.nomes[vozes[0]] ?? '';
+    juntas.textContent = `Junto com a voz ${vozes.slice(1).map((p) => p + 1).join(', ')}`;
+    juntas.parentElement.hidden = vozes.length === 1;
+    separar.hidden = !minha(r);
+  };
+  return linha;
 }
 
 function mostrarPessoas() {
   const r = aberta;
-  for (const f of r.falas) {
-    if (f.quem.tagName === 'SELECT') preencherPessoas(f.quem, f);
-    else {
-      f.quem.textContent = nomeDaVoz(r.nomes, f.pessoa);
-      f.quem.style.setProperty('--cor', corDe(f.pessoa));
-    }
-  }
-  const presentes = [...new Set(r.falas.map((f) => f.pessoa))].sort((a, b) => a - b);
+  mostrarNomes();
+  const presentes = r.falas.map((f) => f.pessoa);
   $('sem-vozes').hidden = presentes.length > 0;
-  const linhas = new Map([...$('vozes').children].map((l) => [Number(l.dataset.pessoa), l]));
-  for (const [p, l] of linhas) if (!presentes.includes(p)) l.remove();
-  for (const p of presentes) {
-    if (linhas.has(p)) continue;
-    const campo = el('input', { placeholder: `Pessoa ${p + 1}`, value: r.nomes[p] ?? '', maxLength: 60, readOnly: !minha(r), oninput: () => {
-      r.nomes = { ...r.nomes, [p]: campo.value };
-      guardarReuniao(r, 'nomes');
-      for (const f of r.falas) preencherPessoas(f.quem, f);
-      if (r !== ativa) gitDepois(r);
-    } });
-    const l = el('label', {}, `Voz ${p + 1}`, campo);
-    l.dataset.pessoa = p;
-    l.style.setProperty('--cor', corDe(p));
-    $('vozes').insertBefore(l, [...$('vozes').children].find((x) => Number(x.dataset.pessoa) > p) ?? null);
-  }
+  const linhas = [...$('vozes').children];
+  const escrevendo = linhas.find((l) => l.contains(document.activeElement) && document.activeElement.tagName === 'INPUT');
+  // Enquanto alguém escreve um nome, a voz desse campo fica separada das outras.
+  const outras = presentes.filter((p) => !escrevendo?.vozes.includes(p));
+  const grupos = [...juntarVozes(r.nomes, outras), ...(escrevendo ? [escrevendo.vozes] : [])].sort((a, b) => a[0] - b[0]);
+  const novas = grupos.map((g) => {
+    const linha = linhas.find((l) => l.vozes[0] === g[0]) ?? linhaDaVoz(r);
+    linha.mostrar(g);
+    return linha;
+  });
+  for (const l of linhas) if (!novas.includes(l)) l.remove();
+  // Só mexe no que está fora de lugar, para não tirar o cursor de quem está escrevendo.
+  novas.forEach((l, i) => { if ($('vozes').children[i] !== l) $('vozes').insertBefore(l, $('vozes').children[i] ?? null); });
 }
 
 function mostrarEstado() {
@@ -199,10 +326,14 @@ async function abrir(r) {
   $('falas').replaceChildren();
   $('vozes').replaceChildren();
   $('sem-vozes').hidden = true;
+  $('comentario').value = r.rascunho ?? '';
+  $('comentario').disabled = !r.falas;
+  $('bloco-anotacoes').hidden = true;
   mostrarEstado();
   if (!r.falas || (r !== ativa && !fila.pendentes)) {
     try {
-      r.falas = await banco.listarFalas(r.id);
+      const [falas, anotacoes] = await Promise.all([banco.listarFalas(r.id), banco.listarAnotacoes(r.id)]);
+      Object.assign(r, { falas, anotacoes, alvo: falas.find((f) => f.id === r.alvo?.id) ?? null });
     } catch {
       if (!r.falas) {
         if (aberta === r) avisar('Não consegui abrir esta reunião. Confira a internet e clique nela de novo.');
@@ -211,8 +342,11 @@ async function abrir(r) {
     }
     if (aberta !== r) return;
   }
+  $('comentario').disabled = false;
   $('falas').replaceChildren(...r.falas.map(cardDaFala));
   mostrarPessoas();
+  mostrarAnotacoes();
+  mostrarAlvo();
   mostrarEstado();
 }
 
@@ -248,7 +382,7 @@ $('titulo').addEventListener('change', async () => {
 
 $('baixar').addEventListener('click', () => {
   const r = aberta;
-  const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes });
+  const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes, anotacoes: r.anotacoes });
   const a = el('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `${r.nome}.md` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -316,6 +450,7 @@ const gravador = new Gravador({
     $('falas').append(cardDaFala(f));
     $('vazio').hidden = true;
     mostrarPessoas();
+    mostrarAlvo();
     if (noFim) rolagem.scrollTop = rolagem.scrollHeight;
   },
   perdido: (inicio) => avisar(`Não consegui transcrever um trecho perto de ${cronometro(inicio)}. O resto continua normal.`),
@@ -396,7 +531,7 @@ async function comecar(evento_id, arquivo = null) {
       }
     }
     // O microfone vem antes da nota: assim nada do começo se perde e, se ele falhar, não sobra nota vazia.
-    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [] };
+    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [], anotacoes: [] };
     ativa = r;
     fase = arquivo ? 'terminando' : 'gravando';
     if (!arquivo) {
@@ -501,7 +636,7 @@ async function iniciar() {
   sessionStorage.removeItem('tilibra-destino');
   if (location.search || destino) history.replaceState(null, '', location.pathname + (destino ?? location.hash));
 
-  fila = new Fila({ usuario: eu.id, tabelas: ['tilibra_reunioes', 'tilibra_falas'], enviar: banco.enviar, aoMudar: mostrarSalvo });
+  fila = new Fila({ usuario: eu.id, tabelas: ['tilibra_reunioes', 'tilibra_falas', 'tilibra_anotacoes'], enviar: banco.enviar, aoMudar: mostrarSalvo });
   window.addEventListener('online', () => fila.esvaziar());
   await fila.esvaziar();
   try {

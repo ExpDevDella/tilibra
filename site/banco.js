@@ -38,6 +38,7 @@ async function todas(consulta) {
 export const listarEventos = () => todas(() => supabase.from('tilibra_eventos').select('id, nome').order('nome').order('id'));
 export const listarReunioes = () => todas(() => supabase.from('tilibra_reunioes').select('*').order('criada_em', { ascending: false }).order('id'));
 export const listarFalas = (reuniao) => todas(() => supabase.from('tilibra_falas').select('id, inicio, texto, pessoa, corrigida').eq('reuniao_id', reuniao).order('inicio').order('id'));
+export const listarAnotacoes = (reuniao) => todas(() => supabase.from('tilibra_anotacoes').select('id, fala_id, autor, autor_nome, texto, criada_em').eq('reuniao_id', reuniao).eq('apagada', false).order('criada_em').order('id'));
 
 export const repetido = (e) => e?.code === '23505';
 export const criarEvento = async (nome) => certo(await supabase.from('tilibra_eventos').insert({ nome }).select('id, nome').single());
@@ -46,7 +47,7 @@ export const renomearReuniao = async (id, nome) => certo(await supabase.from('ti
 
 /** Usado pela Fila. */
 export async function enviar(tabela, linhas) {
-  if (tabela === 'tilibra_falas') return certo(await supabase.from(tabela).upsert(linhas));
+  if (tabela !== 'tilibra_reunioes') return certo(await supabase.from(tabela).upsert(linhas));
   for (const { id, ...mudanca } of linhas) certo(await supabase.from(tabela).update(mudanca).eq('id', id).select('id').single());
 }
 
