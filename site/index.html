@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Tilibra, teste de voz</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Tilibra</h1>
+      <p class="suave">Teste de voz: transcrição e separação de pessoas no seu computador.</p>
+    </div>
+    <div class="relogio"><span id="estado">Parado</span> <output id="tempo">00:00:00</output></div>
+  </header>
+
+  <section id="preparo" class="caixa">
+    <h2>Preparar este computador</h2>
+    <p>No primeiro uso, o navegador baixa cerca de 700 MB de modelos de voz e guarda. Use o Chrome e uma internet boa. O áudio não sai deste computador.</p>
+    <button id="preparar" class="principal">Baixar e preparar</button>
+    <div id="andamento" hidden>
+      <progress id="barra" max="1" value="0" aria-label="Preparação"></progress>
+      <p id="porcento" class="suave"></p>
+    </div>
+  </section>
+
+  <p id="aviso" role="alert" hidden></p>
+
+  <section id="controles" hidden>
+    <div class="linha">
+      <button id="gravar" class="principal">Começar a gravar</button>
+      <button id="pausar" hidden>Pausar</button>
+      <button id="encerrar" hidden>Encerrar</button>
+      <label id="rotulo-arquivo" class="botao">Usar um arquivo de áudio<input id="arquivo" type="file" accept="audio/*,video/*"></label>
+      <button id="baixar" hidden>Baixar .md</button>
+    </div>
+    <p id="ritmo" class="suave" aria-live="polite"></p>
+  </section>
+
+  <div id="reuniao" hidden>
+    <section aria-label="Falas">
+      <p id="vazio" class="vazio">A primeira fala aparece aqui alguns segundos depois de dita.</p>
+      <ol id="falas"></ol>
+    </section>
+    <aside>
+      <h2>Quem está falando</h2>
+      <p id="sem-vozes" class="suave">As vozes aparecem aqui conforme cada pessoa fala.</p>
+      <div id="vozes"></div>
+    </aside>
+  </div>
+</main>
+<script type="module" src="app.js"></script>
+</body>
+</html>
