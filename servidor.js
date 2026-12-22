@@ -5,7 +5,7 @@ import { createReadStream, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
 
 const raiz = new URL('.', import.meta.url).pathname;
-const tipos = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.txt': 'text/plain; charset=utf-8' };
+const tipos = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.wasm': 'application/wasm', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8' };
 createServer((req, res) => {
   const caminho = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
   const arquivo = caminho.startsWith('/grande/') ? join(raiz, caminho) : join(raiz, 'site', caminho.endsWith('/') ? caminho + 'index.html' : caminho);

@@ -1,7 +1,7 @@
 import * as banco from './banco.js';
 import { Fila } from './fila.js';
 import { Gravador } from './gravador.js';
-import { cronometro, dataDe, horaMinuto, juntarVozes, nomeDaVoz, nomeValido, paraMarkdown, relogioDe } from './nota.js';
+import { comNomes, cronometro, dataDe, horaMinuto, juntarVozes, LISTAS, nomeDaVoz, nomeValido, paraMarkdown, quemEPrazo, relogioDe } from './nota.js';
 import { casarRevisao } from './revisao.js';
 import qrcode from './vendor/qrcode.mjs';
 
@@ -64,8 +64,8 @@ function ajustarCanais() {
 /** Busca tudo de novo: ao conectar e, sem conexão ao vivo, de tempos em tempos. */
 async function buscar(r) {
   try {
-    const [reuniao, falas, anotacoes] = await Promise.all([r === ativa ? null : banco.lerReuniao(r.id), r === ativa ? [] : banco.listarFalas(r.id), banco.listarAnotacoes(r.id)]);
-    chegou(r, { tilibra_reunioes: reuniao ? [reuniao] : [], tilibra_falas: falas, tilibra_anotacoes: anotacoes });
+    const [reuniao, falas, anotacoes, tarefas] = await Promise.all([r === ativa ? null : banco.lerReuniao(r.id), r === ativa ? [] : banco.listarFalas(r.id), banco.listarAnotacoes(r.id), banco.listarTarefas(r.id)]);
+    chegou(r, { tilibra_reunioes: reuniao ? [reuniao] : [], tilibra_falas: falas, tilibra_anotacoes: anotacoes, tilibra_tarefas: tarefas });
   } catch { /* tenta de novo no próximo ciclo */ }
 }
 setInterval(() => {
@@ -78,13 +78,13 @@ function chegou(r, novidades) {
   r.chegando ??= {};
   for (const [tabela, linhas] of Object.entries(novidades)) (r.chegando[tabela] ??= []).push(...linhas);
   r.relogioChegada ??= setTimeout(() => {
-    const { tilibra_reunioes: reuniao = [], tilibra_falas: falas = [], tilibra_anotacoes: anotacoes = [] } = r.chegando;
+    const { tilibra_reunioes: reuniao = [], tilibra_falas: falas = [], tilibra_anotacoes: anotacoes = [], tilibra_tarefas: tarefas = [] } = r.chegando;
     r.chegando = r.relogioChegada = undefined;
-    receber(r, reuniao.at(-1), falas, anotacoes);
+    receber(r, reuniao.at(-1), falas, anotacoes, tarefas);
   }, 60);
 }
 
-function receber(r, reuniao, falas, anotacoes) {
+function receber(r, reuniao, falas, anotacoes, tarefas) {
   if (!r.falas) return;
   const naTela = aberta === r;
   const noFim = pertoDoFim();
@@ -101,9 +101,12 @@ function receber(r, reuniao, falas, anotacoes) {
   }
   if (!mandoEu(r)) for (const l of falas) pessoas = receberFala(r, l, naTela) || pessoas;
   for (const l of anotacoes) notas = receberAnotacao(r, l) || notas;
+  // As minhas mudanças que ainda estão na fila são mais novas que as do banco.
+  if (!fila.pendentes) for (const t of tarefas) receberTarefa(r, t);
   if (notas && r === ativa) r.mudou = true;
   if (!naTela) return;
   if (pessoas) mostrarPessoas();
+  if (reuniao || tarefas.length) mostrarResumo();
   if (pessoas || notas) mostrarAnotacoes();
   mostrarAlvo();
   mostrarEstado();
@@ -134,6 +137,13 @@ function receberAnotacao(r, l) {
   r.anotacoes.push(l);
   r.anotacoes.sort((a, b) => Date.parse(a.criada_em) - Date.parse(b.criada_em));
   return true;
+}
+
+function receberTarefa(r, t) {
+  const minhaCopia = r.tarefas.find((x) => x.id === t.id);
+  if (minhaCopia) Object.assign(minhaCopia, t);
+  else r.tarefas.push(t);
+  r.tarefas = r.tarefas.filter((x) => !x.apagada).sort((a, b) => a.ordem - b.ordem);
 }
 
 function mostrarPresentes() {
@@ -254,7 +264,104 @@ function gitDepois(r, espera = 4000) {
 }
 setInterval(() => { if (ativa?.mudou) { ativa.mudou = false; mandarAoGit(ativa); } }, 5 * 60 * 1000);
 
+// ---------- resumo e tarefas ----------
+
+/** Depois de encerrar: a IA lê as falas e os comentários e devolve o resumo e os dois checklists. */
+async function gerarResumo(r) {
+  if (r.gerando || !r.falas.length) return;
+  r.gerando = true;
+  r.erroResumo = '';
+  mostrarResumo();
+  if (aberta === r) scrollTo({ top: 0, behavior: 'smooth' });
+  const falas = [...r.falas];
+  const posicao = new Map(falas.map((f, i) => [f.id, i + 1]));
+  const ata = await banco.resumir({
+    falas: falas.map((f) => ({ quem: nomeDaVoz(r.nomes, f.pessoa), texto: f.texto })),
+    comentarios: r.anotacoes.map((a) => ({ fala: posicao.get(a.fala_id), quem: a.autor_nome, texto: a.texto })),
+  });
+  r.gerando = false;
+  if (!ata.resumo) {
+    r.erroResumo = ata.erro === 'cota' ? 'O limite grátis de hoje acabou. Ele volta às 21h, e aí é só gerar de novo.' : 'Não consegui gerar o resumo. A reunião está salva; tente de novo.';
+    mostrarResumo();
+    return;
+  }
+  const antigas = r.tarefas;
+  r.resumo = ata.resumo;
+  r.tarefas = [];
+  for (const t of antigas) guardarTarefa({ ...t, apagada: true });
+  for (const [origem, itens] of [['comentario', ata.comentarios], ['fala', ata.falas]]) {
+    for (const { fala, ...t } of itens) {
+      const nova = { id: crypto.randomUUID(), reuniao_id: r.id, origem, fala_id: falas[fala - 1]?.id ?? null, ordem: r.tarefas.length, ...t };
+      r.tarefas.push(nova);
+      fila.por('tilibra_tarefas', nova);
+      // Ao gerar de novo, o que já estava feito continua feito.
+      if (antigas.some((a) => a.feita && a.origem === origem && a.texto === t.texto)) { nova.feita = true; guardarTarefa(nova); }
+    }
+  }
+  guardarReuniao(r, 'resumo');
+  mostrarResumo();
+  gitDepois(r, 0);
+}
+
+const guardarTarefa = ({ id, feita = false, apagada = false }) => fila.por('tilibra_tarefas', { id, feita, apagada });
+
+function mostrarResumo() {
+  const r = aberta;
+  if (!r) return;
+  const pronta = r.estado === 'encerrada' && r !== ativa && r.falas?.length > 0;
+  $('resumo').hidden = !pronta || (!r.resumo && !minha(r));
+  $('titulo-falas').hidden = $('resumo').hidden;
+  if ($('resumo').hidden) return;
+  $('gerar').hidden = !minha(r) || !!r.gerando;
+  $('gerar').textContent = r.resumo ? 'Gerar de novo' : r.erroResumo ? 'Tentar de novo' : 'Gerar resumo';
+  $('estado-resumo').textContent = r.gerando ? 'Lendo a reunião e escrevendo o resumo. Leva alguns segundos.'
+    : r.erroResumo || (r.resumo ? '' : 'Esta reunião ainda não tem resumo.');
+  $('estado-resumo').hidden = !$('estado-resumo').textContent;
+  $('topicos').replaceChildren(...(r.resumo ?? []).map((t) => el('li', { textContent: comNomes(t, r.nomes) })));
+  $('listas').replaceChildren(...(r.resumo ? LISTAS : []).map(([origem, titulo]) => {
+    const itens = r.tarefas.filter((t) => t.origem === origem);
+    return el('div', { className: 'caixa' },
+      el('div', { className: 'cabecalho' }, el('h2', { textContent: titulo }), ...(itens.length ? [el('span', { className: 'selo', textContent: `${itens.filter((t) => t.feita).length} de ${itens.length}` })] : [])),
+      itens.length ? el('ul', { className: 'tarefas' }, ...itens.map((t) => linhaDaTarefa(r, t))) : el('p', { className: 'suave', textContent: origem === 'comentario' ? 'Nenhum comentário pediu alguma coisa.' : 'Ninguém combinou tarefas nas falas.' }));
+  }));
+}
+
+function linhaDaTarefa(r, t) {
+  const texto = comNomes(t.texto, r.nomes);
+  const detalhe = quemEPrazo(t, r.nomes);
+  const fala = r.falas.find((f) => f.id === t.fala_id);
+  const mudar = (mudanca) => {
+    Object.assign(t, mudanca);
+    guardarTarefa(t);
+    r.tarefas = r.tarefas.filter((x) => !x.apagada);
+    mostrarResumo();
+    gitDepois(r);
+  };
+  const caixa = el('input', { type: 'checkbox', checked: !!t.feita, onchange: () => {
+    mudar({ feita: caixa.checked });
+    document.querySelector(`[data-tarefa="${t.id}"] input`)?.focus({ preventScroll: true });
+  } });
+  const li = el('li', { className: t.feita ? 'feita' : '' },
+    el('label', {}, caixa, el('span', {}, el('span', { className: 'texto-tarefa', textContent: texto }), ...(detalhe ? [el('small', { textContent: detalhe })] : []))),
+    ...(fala ? [el('button', { className: 'texto', textContent: horaMinuto(relogioDe(marcosDe(r), fala.inicio)), ariaLabel: `Ver a fala desta tarefa: ${texto}`, onclick: () => irAFala(fala) })] : []),
+    el('button', { className: 'texto tirar', textContent: '×', ariaLabel: `Tirar da lista: ${texto}`, onclick: () => mudar({ apagada: true }) }));
+  li.dataset.tarefa = t.id;
+  return li;
+}
+
+const irAFala = (f) => f.card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+$('gerar').addEventListener('click', () => gerarResumo(aberta));
+
 // ---------- pastas e início ----------
+
+/** No celular, as pastas ficam numa gaveta. */
+function abrirMenu(abrir) {
+  document.body.classList.toggle('menu-aberto', abrir);
+  $('abrir-menu').ariaExpanded = String(abrir);
+}
+$('abrir-menu').addEventListener('click', () => abrirMenu(true));
+document.addEventListener('click', (e) => { if (!e.target.closest('#menu, #abrir-menu, dialog') || e.target.closest('#menu a')) abrirMenu(false); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') abrirMenu(false); });
 
 function mostrarPastas() {
   $('pastas').replaceChildren(...eventos.map((e) => {
@@ -270,7 +377,10 @@ function mostrarPastas() {
   }));
 }
 
+const dataLonga = new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', weekday: 'long', day: 'numeric', month: 'long' });
+
 function mostrarInicio() {
+  $('saudacao').textContent = `${eu.nome.split(' ')[0]} · ${dataLonga.format(new Date())}`;
   const agora = reunioes.filter(viva);
   $('agora').hidden = !agora.length;
   $('lista-agora').replaceChildren(...agora.map((r) => {
@@ -322,6 +432,7 @@ function mostrarNomes() {
         ...(total < 100 ? [new Option('Outra pessoa', total)] : []));
     }
   }
+  mostrarResumo();
 }
 
 function cardDaFala(f) {
@@ -394,7 +505,7 @@ function mostrarAnotacoes() {
       } })] : []))));
   }
   $('anotacoes').replaceChildren(...r.falas.flatMap((f) => (daFala.get(f.id) ?? []).map((a) => el('li', {},
-    el('button', { className: 'texto', onclick: () => f.card.scrollIntoView({ block: 'center', behavior: 'smooth' }) },
+    el('button', { className: 'texto', onclick: () => irAFala(f) },
       el('span', { className: 'hora', textContent: horaMinuto(relogioDe(marcosDe(r), f.inicio)) }),
       el('span', {}, ...(a.autor === eu.id ? [] : [el('small', { textContent: a.autor_nome })]), a.texto))))));
 }
@@ -510,6 +621,7 @@ function mostrarEstado() {
     : `${minha(r) ? 'Você' : r.dono_nome} ${r.estado === 'pausada' ? 'pausou a gravação' : 'está gravando'}`;
   $('pausar').hidden = !aoVivo || fase === 'terminando';
   $('pausar').textContent = fase === 'pausada' ? 'Retomar' : 'Pausar';
+  mostrarResumo();
   $('encerrar').hidden = !((interrompida && minha(r)) || (aoVivo && fase !== 'terminando'));
   $('convidar').hidden = aoVivo && !r.estado;
   $('baixar').hidden = aoVivo || viva(r) || !r.falas?.length;
@@ -543,6 +655,7 @@ function mostrarNome() {
 
 async function abrir(r) {
   aberta = r;
+  abrirMenu(false);
   if ($('convite').open) $('convite').close();
   abrirPessoas(false);
   document.body.dataset.tela = r ? 'nota' : 'inicio';
@@ -568,16 +681,16 @@ async function abrir(r) {
   $('sem-vozes').hidden = true;
   $('comentario').value = r.rascunho ?? '';
   $('comentario').disabled = !r.falas;
-  $('bloco-anotacoes').hidden = true;
+  $('bloco-anotacoes').hidden = $('resumo').hidden = $('titulo-falas').hidden = true;
   mostrarPresentes();
   mostrarEstado();
   // Quem já abriu continua entrando se depois a reunião ficar só para quem tem o link.
   if (!minha(r) && !r.entrei) banco.entrarNaReuniao(r.id).then(() => { r.entrei = true; }, () => {});
   if (!r.falas || (r !== ativa && !fila.pendentes)) {
     try {
-      const [falas, todas] = await Promise.all([banco.listarFalas(r.id), banco.listarAnotacoes(r.id)]);
+      const [falas, todas, tarefas] = await Promise.all([banco.listarFalas(r.id), banco.listarAnotacoes(r.id), banco.listarTarefas(r.id)]);
       const anotacoes = todas.filter((a) => !a.apagada);
-      Object.assign(r, { falas, anotacoes, alvo: falas.find((f) => f.id === r.alvo?.id) ?? null });
+      Object.assign(r, { falas, anotacoes, tarefas: tarefas.filter((t) => !t.apagada), alvo: falas.find((f) => f.id === r.alvo?.id) ?? null });
     } catch {
       if (!r.falas) {
         if (aberta === r) avisar('Não consegui abrir esta reunião. Confira a internet e clique nela de novo.');
@@ -644,7 +757,7 @@ $('titulo').addEventListener('change', async () => {
 
 $('baixar').addEventListener('click', () => {
   const r = aberta;
-  const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes, anotacoes: r.anotacoes });
+  const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes, anotacoes: r.anotacoes, resumo: r.resumo, tarefas: r.tarefas });
   const a = el('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `${r.nome}.md` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
@@ -786,8 +899,8 @@ function fechar(r) {
   r.estado = 'encerrada';
   r.mudou = false;
   guardarReuniao(r, 'estado', 'duracao', 'marcos');
-  mandarAoGit(r);
   ajustarCanais();
+  mandarAoGit(r).then(() => gerarResumo(r));
 }
 
 function encerrarAtiva() {
@@ -835,7 +948,7 @@ async function comecar(evento_id, arquivo = null) {
       }
     }
     // O microfone vem antes da nota: assim nada do começo se perde e, se ele falhar, não sobra nota vazia.
-    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [], anotacoes: [], noMicrofone: !arquivo };
+    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [], anotacoes: [], tarefas: [], noMicrofone: !arquivo };
     ativa = r;
     Object.assign(andamento, { atraso: '', acertos: 0, palavras: 0 });
     fase = arquivo ? 'terminando' : 'gravando';
@@ -896,7 +1009,7 @@ $('encerrar').addEventListener('click', () => {
   fechar(aberta);
   mostrarEstado();
 });
-window.addEventListener('beforeunload', (e) => { if (ativa || fila?.pendentes) e.preventDefault(); });
+window.addEventListener('beforeunload', (e) => { if (ativa || fila?.pendentes || reunioes.some((r) => r.gerando)) e.preventDefault(); });
 
 // ---------- entrar ----------
 
@@ -944,7 +1057,7 @@ async function iniciar() {
   sessionStorage.removeItem('tilibra-destino');
   if (location.search || destino) history.replaceState(null, '', location.pathname + (destino ?? location.hash));
 
-  fila = new Fila({ usuario: eu.id, tabelas: ['tilibra_reunioes', 'tilibra_falas', 'tilibra_anotacoes'], enviar: banco.enviar, aoMudar: mostrarSalvo });
+  fila = new Fila({ usuario: eu.id, tabelas: ['tilibra_reunioes', 'tilibra_falas', 'tilibra_anotacoes', 'tilibra_tarefas'], enviar: banco.enviar, aoMudar: mostrarSalvo });
   window.addEventListener('online', () => fila.esvaziar());
   await fila.esvaziar();
   try {

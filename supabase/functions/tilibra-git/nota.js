@@ -28,8 +28,20 @@ export function relogioDe(marcos, segundos) {
   return new Date(m.relogio + (segundos - m.audio) * 1000);
 }
 
-/** Texto do arquivo .md. falas: [{ id, inicio, texto, pessoa }]; nomes: { "0": "Ana" }; anotacoes: [{ fala_id, autor_nome, texto }]. */
-export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes, anotacoes = [] }) {
+/** O resumo é feito antes de a pessoa dar nome às vozes: onde ele diz "Pessoa 2", entra o nome dado depois. */
+export const comNomes = (texto, nomes) => texto.replace(/\bPessoa (\d+)\b/g, (_, n) => nomeDaVoz(nomes, n - 1));
+
+/** Os dois checklists, sempre separados: origem no banco e título na tela e no .md. */
+export const LISTAS = [['comentario', 'A fazer, pelos comentários'], ['fala', 'A fazer, pela transcrição']];
+
+/** "Ana, até sexta". */
+export const quemEPrazo = (t, nomes) => [comNomes(t.quem, nomes), t.prazo].filter(Boolean).join(', ');
+
+/**
+ * Texto do arquivo .md. falas: [{ id, inicio, texto, pessoa }]; nomes: { "0": "Ana" }; anotacoes: [{ fala_id, autor_nome, texto }];
+ * resumo: ["tópico"] ou null; tarefas: [{ origem, texto, quem, prazo, feita }].
+ */
+export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes, anotacoes = [], resumo = null, tarefas = [] }) {
   const d = new Date(marcos[0].relogio);
   const texto = (s) => JSON.stringify(s);
   const nomes = [...new Set(falas.map((f) => nomeDaVoz(vozes, f.pessoa)))];
@@ -43,9 +55,20 @@ export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes, ano
     '---',
   ].join('\n');
   const daFala = Map.groupBy(anotacoes, (a) => a.fala_id);
+  const ata = resumo ? [
+    `## Resumo\n\n${resumo.map((t) => `- ${comNomes(t, vozes)}`).join('\n')}`,
+    ...LISTAS.map(([origem, titulo]) => {
+      const itens = tarefas.filter((t) => t.origem === origem).map((t) => {
+        const detalhe = quemEPrazo(t, vozes);
+        return `- [${t.feita ? 'x' : ' '}] ${comNomes(t.texto, vozes)}${detalhe ? ` (${detalhe})` : ''}`;
+      });
+      return `## ${titulo}\n\n${itens.join('\n') || 'Nada a fazer.'}`;
+    }),
+    '## Transcrição',
+  ] : [];
   const corpo = falas.flatMap((f) => [
     `**${horaMinuto(relogioDe(marcos, f.inicio))}** \`${cronometro(f.inicio)}\` **${nomeDaVoz(vozes, f.pessoa)}:** ${f.texto}`,
     ...(daFala.get(f.id) ?? []).map((a) => `> [!note] ${a.autor_nome}\n${a.texto.split('\n').map((l) => `> ${l}`).join('\n')}`),
   ]);
-  return [topo, ...corpo].join('\n\n') + '\n';
+  return [topo, ...ata, ...corpo].join('\n\n') + '\n';
 }

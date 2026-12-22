@@ -47,14 +47,15 @@ Deno.serve(async (req: Request) => {
         if (r.data.length < 1000) return linhas;
       }
     };
-    const [falas, anotacoes] = await Promise.all([
+    const [falas, anotacoes, tarefas] = await Promise.all([
       todas(() => banco.from('tilibra_falas').select('id, inicio, texto, pessoa').eq('reuniao_id', id).order('inicio').order('id')),
       todas(() => banco.from('tilibra_anotacoes').select('fala_id, autor_nome, texto').eq('reuniao_id', id).eq('apagada', false).order('criada_em').order('id')),
+      todas(() => banco.from('tilibra_tarefas').select('origem, texto, quem, prazo, feita').eq('reuniao_id', id).eq('apagada', false).order('ordem').order('id')),
     ]);
 
     const caminho = `${reuniao.evento.nome}/${reuniao.nome}.md`;
     const marcos = reuniao.marcos.length ? reuniao.marcos : [{ audio: 0, relogio: Date.parse(reuniao.criada_em) }];
-    const texto = paraMarkdown({ evento: reuniao.evento.nome, reuniao: reuniao.nome, falas, marcos, nomes: reuniao.nomes, anotacoes });
+    const texto = paraMarkdown({ evento: reuniao.evento.nome, reuniao: reuniao.nome, falas, marcos, nomes: reuniao.nomes, anotacoes, resumo: reuniao.resumo, tarefas });
     await gravar({ repositorio: REPOSITORIO, token, caminho, anterior: reuniao.arquivo, texto });
 
     const servico = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });

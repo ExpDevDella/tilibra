@@ -44,10 +44,23 @@ select pg_temp.sou('a', 'ana@exp.rec.br');
 select pg_temp.linhas('select 1 from tilibra_anotacoes', 1);
 select pg_temp.linhas($$update tilibra_anotacoes set texto = 'X'$$, 0);
 
+-- Quem gravou cria as tarefas; quem vê a reunião só marca e tira.
+select pg_temp.linhas($$update tilibra_reunioes set resumo = '["Tudo certo."]'$$, 1);
+select pg_temp.barra($$update tilibra_reunioes set resumo = '"texto"'$$);
+insert into tilibra_tarefas (id, reuniao_id, origem, fala_id, ordem, texto, quem) values ('40000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'fala', '20000000-0000-0000-0000-000000000001', 0, 'Pedir orçamento', 'Ana');
+insert into tilibra_tarefas (id, reuniao_id, origem, fala_id, ordem, texto, quem) values ('40000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'fala', null, 0, 'De novo', '') on conflict (id) do nothing;
+select pg_temp.sou('b', 'bruno@exp.rec.br');
+select pg_temp.linhas($$update tilibra_reunioes set resumo = '[]'$$, 0);
+select pg_temp.linhas($$update tilibra_tarefas set feita = true where texto = 'Pedir orçamento'$$, 1);
+select pg_temp.barra($$update tilibra_tarefas set texto = 'X'$$);
+select pg_temp.barra($$insert into tilibra_tarefas (id, reuniao_id, origem, ordem, texto) values (gen_random_uuid(), '10000000-0000-0000-0000-000000000001', 'fala', 1, 'X')$$);
+select pg_temp.barra($$delete from tilibra_tarefas$$);
+
 -- Conta de fora, e-mail parecido e cadastro sem Google não veem nem criam nada.
 select pg_temp.sou('c', 'carla@gmail.com');
 select pg_temp.linhas('select 1 from tilibra_eventos', 0);
 select pg_temp.linhas('select 1 from tilibra_anotacoes', 0);
+select pg_temp.linhas('update tilibra_tarefas set feita = false', 0);
 select pg_temp.barra($$insert into tilibra_anotacoes (id, reuniao_id, fala_id, texto) values (gen_random_uuid(), '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'X')$$);
 select pg_temp.barra($$insert into tilibra_eventos (nome) values ('Y')$$);
 select pg_temp.sou('c', 'carla@xexp.rec.br');
@@ -66,6 +79,7 @@ select pg_temp.barra($$update tilibra_reunioes set viva_em = now()$$);
 select pg_temp.sou('b', 'bruno@exp.rec.br');
 select set_config('realtime.topic', 'tilibra:10000000-0000-0000-0000-000000000001', false);
 select pg_temp.linhas('select 1 from tilibra_reunioes', 0);
+select pg_temp.linhas('update tilibra_tarefas set feita = false', 0);
 select pg_temp.linhas('select 1 from tilibra_falas', 0);
 select pg_temp.linhas('select 1 from tilibra_anotacoes', 0);
 select pg_temp.barra($$insert into tilibra_anotacoes (id, reuniao_id, fala_id, texto) values (gen_random_uuid(), '10000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'X')$$);
