@@ -15,6 +15,12 @@ export const nomeValido = (nome) => nome === nome.trim() && nome.length > 0 && n
 /** nomes: { "0": "Ana" }. Sem nome, a voz é "Pessoa N". */
 export const nomeDaVoz = (nomes, pessoa) => (nomes?.[pessoa] ?? '').trim() || `Pessoa ${pessoa + 1}`;
 
+/** Vozes com o mesmo nome são a mesma pessoa. Ignora maiúsculas e acentos. Devolve [[0, 2], [1]], na ordem das vozes. */
+export function juntarVozes(nomes, pessoas) {
+  const chave = (p) => nomeDaVoz(nomes, p).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  return [...Map.groupBy([...new Set(pessoas)].sort((a, b) => a - b), chave).values()];
+}
+
 /** Horário do relógio de um instante da gravação. marcos: [{ audio, relogio }], um a cada início ou retomada. */
 export function relogioDe(marcos, segundos) {
   let m = marcos[0];

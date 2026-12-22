@@ -10,7 +10,7 @@ Prontas: etapa 1 (voz) e etapa 2 (login, pastas e notas). Etapa 3: comentários 
 
 1. Entre com a conta Google @exp.rec.br, no Chrome do computador.
 2. Crie uma pasta para o evento e clique em **Nova anotação**. A gravação começa na hora; no primeiro uso, o navegador baixa cerca de 700 MB antes de mostrar o texto.
-3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome e clique no título para renomear.
+3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome (vozes com o mesmo nome viram uma pessoa só) e clique no título para renomear.
 4. Para comentar, escreva no painel **Anotar** e aperte Enter. O comentário vai para a última fala, ou para a que você escolher em **Comentar**.
 
 ## Desenvolver

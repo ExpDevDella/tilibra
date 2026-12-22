@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Fila } from '../site/fila.js';
-import { cronometro, nomeValido, paraMarkdown, relogioDe } from '../site/nota.js';
+import { cronometro, juntarVozes, nomeValido, paraMarkdown, relogioDe } from '../site/nota.js';
 import { casarRevisao } from '../site/revisao.js';
 import { codigoDoGit, gravar } from '../supabase/functions/tilibra-git/git.js';
 import { deOutrosAlfabetos, juntarPalavras, lerVocabulario } from '../site/motor/transcritor.js';
@@ -126,6 +126,12 @@ test('a função do Git leva a mesma versão do formato da nota', () => {
 test('nome de pasta e reunião serve como arquivo', () => {
   for (const n of ['Evento 1', 'Reunião de São João', 'Ação & cia (2026)', 'v1.2 final']) assert.ok(nomeValido(n), n);
   for (const n of ['', ' x', 'x ', 'a/b', '../x', '.git', 'fim.', 'a:b', 'a\\b', 'a#b', '[x]', 'a\nb', 'x'.repeat(81)]) assert.ok(!nomeValido(n), JSON.stringify(n));
+});
+
+test('vozes com o mesmo nome viram uma pessoa', () => {
+  assert.deepEqual(juntarVozes({ 0: 'João', 2: ' joao ' }, [2, 1, 0, 2]), [[0, 2], [1]]);
+  assert.deepEqual(juntarVozes({ 1: 'Pessoa 1' }, [0, 1]), [[0, 1]]);
+  assert.deepEqual(juntarVozes({}, [0, 1]), [[0], [1]]);
 });
 
 test('revisão mantém os nomes já dados e o que foi corrigido à mão', () => {

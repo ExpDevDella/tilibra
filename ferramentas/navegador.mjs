@@ -105,7 +105,7 @@ if (modo === 'microfone') {
   await p.keyboard.type(' orçamento');
   await p.screenshot(foto('3-gravando'));
   await p.keyboard.press('Enter');
-  assert.equal(await p.locator('#falas li:has(.nota) > div > p').first().textContent(), antes);
+  assert.equal(await p.locator('#falas li:has(.nota) .fala p').first().textContent(), antes);
   assert.equal(await p.inputValue('#comentario'), '');
   foraDoAr = false;
   await p.click('#pausar');
@@ -121,7 +121,22 @@ await p.locator('#vozes input').first().fill('Bia');
 await p.fill('#titulo', 'Local do evento');
 await p.press('#titulo', 'Enter');
 await p.waitForSelector('nav a[aria-current]:has-text("Local do evento")');
-const ler = () => p.$$eval('#falas li', (ls) => ls.map((l) => `${l.querySelector('.hora').innerText.replace(/\s+/g, ' ')} | ${l.querySelector('.quem').selectedOptions[0].text} | ${l.querySelector('p').textContent}`));
+const ler = () => p.$$eval('#falas li', (ls) => ls.map((l) => `${l.querySelector('.hora').innerText.replace(/\s+/g, ' ')} | ${l.querySelector('.quem').selectedOptions[0].text} | ${l.querySelector('.fala p').textContent}`));
+// Duas vozes com o mesmo nome viram uma pessoa; dá para separar; depois junta de novo.
+const quem = async () => new Set((await ler()).map((f) => f.split(' | ')[1]));
+const vozes = await p.locator('.voz').count();
+await p.locator('#vozes input').nth(1).fill('bia');
+assert.equal(await p.locator('.voz').count(), vozes, 'não junta enquanto escreve');
+await p.press('#vozes .voz:nth-child(2) input', 'Enter');
+assert.equal(await p.locator('.voz').count(), vozes - 1);
+assert.ok(!(await quem()).has('Pessoa 2') && !(await quem()).has('bia'));
+await p.screenshot(foto('9-juntas'));
+await p.getByRole('button', { name: 'Separar' }).click();
+assert.equal(await p.locator('.voz').count(), vozes);
+assert.ok((await quem()).has('Pessoa 2'));
+await p.locator('#vozes input').nth(1).fill('Caio');
+await p.locator('#vozes input').nth(0).click();
+assert.equal(await p.evaluate(() => document.activeElement === document.querySelector('#vozes input')), true, 'o clique em outra voz não perde o cursor');
 const falas = await ler();
 console.log(falas.join('\n'));
 assert.ok(falas.length >= (modo === 'arquivo' ? 13 : 4), `só ${falas.length} falas`);
@@ -142,7 +157,7 @@ assert.equal(notas.length, modo === 'arquivo' ? 2 : 3);
 const [d] = await Promise.all([p.waitForEvent('download'), p.click('#baixar')]);
 assert.equal(d.suggestedFilename(), 'Local do evento.md');
 await p.waitForTimeout(5000);
-assert.deepEqual(git.at(-1), { nome: 'Local do evento', estado: 'encerrada', nomes: { 0: 'Bia' }, falas: falas.length });
+assert.deepEqual(git.at(-1), { nome: 'Local do evento', estado: 'encerrada', nomes: { 0: 'Bia', 1: 'Caio' }, falas: falas.length });
 await p.screenshot(foto('4-nota'));
 
 // ---------- abrir de novo, em outra visita e no celular ----------

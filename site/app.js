@@ -1,7 +1,7 @@
 import * as banco from './banco.js';
 import { Fila } from './fila.js';
 import { Gravador } from './gravador.js';
-import { cronometro, dataDe, horaMinuto, nomeDaVoz, nomeValido, paraMarkdown, relogioDe } from './nota.js';
+import { cronometro, dataDe, horaMinuto, juntarVozes, nomeDaVoz, nomeValido, paraMarkdown, relogioDe } from './nota.js';
 import { casarRevisao } from './revisao.js';
 
 const CORES = ['#93c5fd', '#fdba74', '#86efac', '#f9a8d4', '#fde047', '#5eead4', '#fca5a5', '#d8b4fe'];
@@ -105,10 +105,20 @@ async function atualizarListas() {
 
 // ---------- nota ----------
 
-function preencherPessoas(select, fala) {
-  const total = Math.max(...aberta.falas.map((f) => f.pessoa)) + 1;
-  select.replaceChildren(...Array.from({ length: total }, (_, p) => new Option(nomeDaVoz(aberta.nomes, p), p, false, p === fala.pessoa)), ...(total < 100 ? [new Option('Outra pessoa', total)] : []));
-  select.style.setProperty('--cor', corDe(fala.pessoa));
+/** Os cards mostram uma pessoa só para vozes com o mesmo nome. */
+function mostrarNomes() {
+  const r = aberta;
+  const total = Math.max(-1, ...r.falas.map((f) => f.pessoa)) + 1;
+  const grupos = juntarVozes(r.nomes, Array.from({ length: total }, (_, p) => p));
+  const primeira = Object.fromEntries(grupos.flatMap((g) => g.map((p) => [p, g[0]])));
+  for (const { quem, pessoa } of r.falas) {
+    quem.style.setProperty('--cor', corDe(primeira[pessoa]));
+    if (quem.tagName !== 'SELECT') quem.textContent = nomeDaVoz(r.nomes, pessoa);
+    else {
+      quem.replaceChildren(...grupos.map(([p]) => new Option(nomeDaVoz(r.nomes, p), p, false, p === primeira[pessoa])),
+        ...(total < 100 ? [new Option('Outra pessoa', total)] : []));
+    }
+  }
 }
 
 function cardDaFala(f) {
@@ -130,9 +140,10 @@ function cardDaFala(f) {
     $('comentario').focus();
   } });
   f.notas = el('div', { className: 'notas' });
-  f.card = el('li', {},
+  const fala = el('div', { className: 'fala' },
     el('div', { className: 'hora' }, horaMinuto(relogioDe(marcosDe(r), f.inicio)), el('small', { textContent: cronometro(f.inicio) })),
-    el('div', {}, quem, el('p', { textContent: f.texto })), f.comentar, f.notas);
+    el('div', {}, quem, el('p', { textContent: f.texto })), f.comentar);
+  f.card = el('li', {}, fala, f.notas);
   return f.card;
 }
 
@@ -207,32 +218,70 @@ $('comentario').addEventListener('keydown', (e) => {
   mostrarAlvo();
 });
 
+function linhaDaVoz(r) {
+  const linha = el('div', { className: 'voz' });
+  const mudou = () => {
+    guardarReuniao(r, 'nomes');
+    if (r === ativa) r.mudou = true;
+    else gitDepois(r);
+  };
+  const campo = el('input', { maxLength: 60, readOnly: !minha(r), autocomplete: 'off',
+    oninput: () => {
+      r.nomes = { ...r.nomes, ...Object.fromEntries(linha.vozes.map((p) => [p, campo.value])) };
+      mudou();
+      mostrarNomes();
+    },
+    // Só junta quando a pessoa termina de escrever: "Ana" pode ser o começo de "Anabela".
+    onchange: () => {
+      const grupo = juntarVozes(r.nomes, r.falas.map((f) => f.pessoa)).find((g) => g.includes(linha.vozes[0]));
+      if (grupo && grupo.length > linha.vozes.length) {
+        const nome = nomeDaVoz(r.nomes, grupo.find((p) => !linha.vozes.includes(p)));
+        r.nomes = { ...r.nomes, ...Object.fromEntries(grupo.map((p) => [p, nome])) };
+        mudou();
+      }
+      campo.blur();
+      mostrarPessoas();
+    },
+    onkeydown: (e) => { if (e.key === 'Enter') campo.blur(); } });
+  const rotulo = el('span');
+  const juntas = el('span', { className: 'suave' });
+  const separar = el('button', { className: 'texto', textContent: 'Separar', onclick: () => {
+    r.nomes = { ...r.nomes, ...Object.fromEntries(linha.vozes.slice(1).map((p) => [p, ''])) };
+    mudou();
+    mostrarPessoas();
+  } });
+  linha.append(el('label', {}, rotulo, campo), el('div', { className: 'juntas' }, juntas, separar));
+  linha.mostrar = (vozes) => {
+    linha.vozes = vozes;
+    linha.style.setProperty('--cor', corDe(vozes[0]));
+    rotulo.textContent = `Voz ${vozes[0] + 1}`;
+    campo.placeholder = `Pessoa ${vozes[0] + 1}`;
+    if (document.activeElement !== campo) campo.value = r.nomes[vozes[0]] ?? '';
+    juntas.textContent = `Junto com a voz ${vozes.slice(1).map((p) => p + 1).join(', ')}`;
+    juntas.parentElement.hidden = vozes.length === 1;
+    separar.hidden = !minha(r);
+  };
+  return linha;
+}
+
 function mostrarPessoas() {
   const r = aberta;
-  for (const f of r.falas) {
-    if (f.quem.tagName === 'SELECT') preencherPessoas(f.quem, f);
-    else {
-      f.quem.textContent = nomeDaVoz(r.nomes, f.pessoa);
-      f.quem.style.setProperty('--cor', corDe(f.pessoa));
-    }
-  }
-  const presentes = [...new Set(r.falas.map((f) => f.pessoa))].sort((a, b) => a - b);
+  mostrarNomes();
+  const presentes = r.falas.map((f) => f.pessoa);
   $('sem-vozes').hidden = presentes.length > 0;
-  const linhas = new Map([...$('vozes').children].map((l) => [Number(l.dataset.pessoa), l]));
-  for (const [p, l] of linhas) if (!presentes.includes(p)) l.remove();
-  for (const p of presentes) {
-    if (linhas.has(p)) continue;
-    const campo = el('input', { placeholder: `Pessoa ${p + 1}`, value: r.nomes[p] ?? '', maxLength: 60, readOnly: !minha(r), oninput: () => {
-      r.nomes = { ...r.nomes, [p]: campo.value };
-      guardarReuniao(r, 'nomes');
-      for (const f of r.falas) preencherPessoas(f.quem, f);
-      if (r !== ativa) gitDepois(r);
-    } });
-    const l = el('label', {}, `Voz ${p + 1}`, campo);
-    l.dataset.pessoa = p;
-    l.style.setProperty('--cor', corDe(p));
-    $('vozes').insertBefore(l, [...$('vozes').children].find((x) => Number(x.dataset.pessoa) > p) ?? null);
-  }
+  const linhas = [...$('vozes').children];
+  const escrevendo = linhas.find((l) => l.contains(document.activeElement) && document.activeElement.tagName === 'INPUT');
+  // Enquanto alguém escreve um nome, a voz desse campo fica separada das outras.
+  const outras = presentes.filter((p) => !escrevendo?.vozes.includes(p));
+  const grupos = [...juntarVozes(r.nomes, outras), ...(escrevendo ? [escrevendo.vozes] : [])].sort((a, b) => a[0] - b[0]);
+  const novas = grupos.map((g) => {
+    const linha = linhas.find((l) => l.vozes[0] === g[0]) ?? linhaDaVoz(r);
+    linha.mostrar(g);
+    return linha;
+  });
+  for (const l of linhas) if (!novas.includes(l)) l.remove();
+  // Só mexe no que está fora de lugar, para não tirar o cursor de quem está escrevendo.
+  novas.forEach((l, i) => { if ($('vozes').children[i] !== l) $('vozes').insertBefore(l, $('vozes').children[i] ?? null); });
 }
 
 function mostrarEstado() {

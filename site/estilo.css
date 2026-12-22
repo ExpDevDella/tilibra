@@ -67,11 +67,10 @@ output { font-size: 24px; }
 .gravando #estado::before { background: #f87171; }
 #ritmo:empty { display: none; }
 #falas { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; }
-#falas li { background: var(--card); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 16px; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 0 14px; align-items: start; }
-#falas li.alvo { border-color: var(--roxo); }
+#falas .fala { background: var(--card); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 16px; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 0 14px; align-items: start; }
+#falas .alvo .fala { border-color: var(--roxo); }
 .comentar { font-size: 13px; padding: 0 8px; margin: -6px -8px 0 0; }
-.notas { grid-column: 2 / -1; }
-.nota { background: #3a3350; border-radius: 6px; padding: 8px 12px; margin-top: 10px; font-size: 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+.nota { background: #3a3350; border-left: 3px solid var(--roxo); border-radius: 0 8px 8px 0; padding: 8px 16px; margin: 6px 0 0 28px; font-size: 14px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
 .nota small { color: #cfc4fb; font-size: 12px; font-weight: 600; grid-column: 1; }
 .nota p { grid-column: 1; }
 .nota button { grid-area: 1 / 2 / 3 / 3; align-self: center; font-size: 13px; padding: 0 8px; }
@@ -98,6 +97,8 @@ label[for="comentario"] { font-size: 14px; font-weight: 500; margin-bottom: -8px
 #lado { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--painel); border-left: 1px solid var(--linha); padding: 24px 20px; display: flex; flex-direction: column; gap: 14px; }
 #vozes { display: flex; flex-direction: column; gap: 12px; }
 #vozes label { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--cor); }
+.juntas { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 62px; }
+.juntas button { font-size: 13px; padding: 0 4px; }
 #vozes input:read-only { border-color: transparent; }
 
 dialog { width: min(420px, calc(100vw - 32px)); background: var(--painel); color: var(--texto); border: 1px solid var(--borda); border-radius: 12px; padding: 24px; }
@@ -116,9 +117,8 @@ dialog form { display: flex; flex-direction: column; gap: 14px; }
   #sistema > main { padding: 16px 16px 32px; }
   #lado { position: static; height: auto; border-left: 0; border-top: 1px solid var(--linha); }
   #nota header { position: static; }
-  #falas li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
-  #falas li > :nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
-  .notas { grid-column: 1 / -1; }
+  #falas .fala { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
+  #falas .fala > :nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
   .hora small { display: inline; margin-left: 10px; }
   select.quem { min-height: 44px; }
 }
