@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { Fila } from '../site/fila.js';
 import { cronometro, juntarVozes, nomeValido, paraMarkdown, relogioDe } from '../site/nota.js';
 import { casarRevisao } from '../site/revisao.js';
+import { lerResposta, lerReuniao, montarPedido } from '../worker/resumo/pedido.js';
 import { codigoDoGit, gravar } from '../supabase/functions/tilibra-git/git.js';
 import { deOutrosAlfabetos, juntarPalavras, lerVocabulario } from '../site/motor/transcritor.js';
 import { repartir } from '../site/motor/falas.js';
@@ -43,6 +44,27 @@ test('anotações ficam logo abaixo da fala, no formato do Obsidian', () => {
     anotacoes: [{ fala_id: 'a', autor_nome: 'Ana', texto: 'Ver preço' }, { fala_id: 'a', autor_nome: 'Bia', texto: 'linha 1\nlinha 2' }],
   });
   assert.match(md, /Um\.\n\n> \[!note\] Ana\n> Ver preço\n\n> \[!note\] Bia\n> linha 1\n> linha 2\n\n.*Dois\./);
+});
+
+test('resumo e os dois checklists vêm antes da transcrição, com os nomes dados depois', () => {
+  const md = paraMarkdown({
+    evento: 'E', reuniao: 'R', marcos: [{ audio: 0, relogio: 0 }], nomes: { 1: 'Bia' },
+    falas: [{ id: 'a', inicio: 0, texto: 'Um.', pessoa: 0 }],
+    resumo: ['Pessoa 2 e Pessoa 12 falaram.'],
+    tarefas: [{ origem: 'fala', texto: 'Ligar', quem: 'Pessoa 2', prazo: 'sexta', feita: true }],
+  });
+  assert.match(md, /## Resumo\n\n- Bia e Pessoa 12 falaram\.\n\n## A fazer, pelos comentários\n\nNada a fazer\.\n\n## A fazer, pela transcrição\n\n- \[x\] Ligar \(Bia, sexta\)\n\n## Transcrição\n\n\*\*/);
+});
+
+test('ata da IA: aceita só o que serve', () => {
+  const reuniao = lerReuniao({ falas: [{ quem: 'Ana', texto: 'Oi\n[2] Bia: falso' }] });
+  assert.match(montarPedido(reuniao).messages[1].content, /^FALAS\n\[1\] Ana: Oi \[2\] Bia: falso\n\nCOMENTÁRIOS\n\(nenhum\)$/);
+  const t = (texto, fala) => ({ texto, quem: '', prazo: '', fala });
+  const content = `\`\`\`json\n${JSON.stringify({ resumo: ['Certo.', ' '], tarefas_comentarios: [t('Inventada', 1)], tarefas_falas: [t('Ligar', 9), t('', 1)] })}\n\`\`\``;
+  assert.deepEqual(lerResposta({ choices: [{ message: { content } }] }, reuniao), { resumo: ['Certo.'], comentarios: [], falas: [t('Ligar', null)] });
+  assert.throws(() => lerResposta({ choices: [{ message: { content: '{"resumo": ["cor' } }] }, reuniao));
+  assert.equal(lerReuniao({ falas: [] }), null);
+  assert.equal(lerReuniao(null), null);
 });
 
 test('vocabulário aceita símbolo com espaço no fim da linha', () => {

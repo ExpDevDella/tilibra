@@ -2,15 +2,15 @@
 
 Anotação de reuniões: ouve, transcreve, separa quem falou e marca a hora de cada frase.
 
-A transcrição roda no navegador: não há serviço pago, e o áudio não sai do computador de quem grava nem é guardado. O texto fica no Supabase da EXP e, em `.md`, no repositório privado `tilibra-notas`.
+A transcrição roda no navegador: não há serviço pago, e o áudio não sai do computador de quem grava nem é guardado. O texto fica no Supabase da EXP e, em `.md`, no repositório privado `tilibra-notas`. Ao encerrar, o texto (nunca o áudio) passa pela IA da Cloudflare para gerar o resumo.
 
-Prontas: voz, login com pastas e notas, comentários presos a cada fala e reunião compartilhada ao vivo. Falta terminar o celular.
+Prontas: voz, login com pastas e notas, comentários presos a cada fala reunião compartilhada ao vivo e resumo com checklists. Falta terminar o celular.
 
 ## Usar
 
 1. Entre com a conta Google @exp.rec.br, no Chrome do computador.
 2. Crie uma pasta para o evento e clique em **Nova anotação**. A gravação começa na hora; no primeiro uso, o navegador baixa cerca de 700 MB antes de mostrar o texto.
-3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome (vozes com o mesmo nome viram uma pessoa só) e clique no título para renomear.
+3. Clique em **Encerrar**. A página revisa as vozes, salva a nota e escreve o resumo com dois checklists: o que fazer pelos comentários e o que fazer pela transcrição. Quem tem a reunião aberta marca as tarefas; quem gravou pode clicar em **Gerar de novo**. Troque "Pessoa 1" pelo nome (vozes com o mesmo nome viram uma pessoa só) e clique no título para renomear.
 4. Para comentar, escreva no painel **Anotar** e aperte Enter ou **Enviar**. O comentário vai para a última fala, ou para a que você escolher em **Comentar**.
 5. Em **Convidar**, mande o link por QR code, WhatsApp ou copiando. Quem abre acompanha as falas ao vivo e comenta no próprio computador. Com **Só quem tem o link**, a reunião não aparece para o resto da equipe.
 
@@ -43,9 +43,17 @@ Os modelos rodam um de cada vez (`umPorVez` em `trabalhador.js`): dois ao mesmo 
 
 O `sw.js` acrescenta os cabeçalhos que liberam o uso de vários núcleos do processador, porque o GitHub Pages não permite configurá-los.
 
+## Resumo
+
+`worker/resumo` é um Worker da Cloudflare (`tilibra-resumo`) na mesma conta do Backstage. Só atende quem tem login do Google da EXP, não guarda nem registra o texto, e usa o modelo Gemma 4 26B do Workers AI, sem chave nenhuma. No plano grátis são 10.000 neurons por dia; quando acabam, o pedido falha sem cobrar e a página avisa. Pela [política da Cloudflare](https://developers.cloudflare.com/workers-ai/platform/data-usage/), o texto não é guardado nem usado em treino.
+
+O resumo usa os nomes que as vozes têm ao encerrar. Onde ficou "Pessoa 2", a tela e o `.md` mostram o nome dado depois.
+
+O visual segue o Backstage (`app/css/tokens.css`, tema Roxo). A logo do Backstage é sempre a imagem de `site/marca/`, nunca texto.
+
 ## Dados
 
-- `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo, menos as reuniões marcadas "só quem tem o link", que exigem abrir o link uma vez (`tilibra_participantes`); só quem gravou muda a reunião. Todos podem anotar, e cada um só apaga as próprias anotações. `supabase/desfazer_tilibra.sql` remove tudo.
+- `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo, menos as reuniões marcadas "só quem tem o link", que exigem abrir o link uma vez (`tilibra_participantes`); só quem gravou muda a reunião. Todos podem anotar, e cada um só apaga as próprias anotações. As tarefas (`tilibra_tarefas`) nascem de quem gravou, e quem vê a reunião marca ou tira. `supabase/desfazer_tilibra.sql` remove tudo.
 - `site/fila.js`: o que ainda não chegou ao banco fica guardado no aparelho e é reenviado.
 - Ao vivo: as falas e os comentários chegam pelo Realtime do Supabase, num canal por reunião. Sem ele, a página busca as novidades a cada 15 segundos. Quem grava dá sinal a cada 30 segundos; sem sinal por 2 minutos, a reunião aparece como interrompida.
 - `supabase/functions/tilibra-git`: grava o `.md` no Git. Usa o segredo `TILIBRA_GITHUB_TOKEN`, uma chave do GitHub que só acessa `tilibra-notas` (*Contents: Read and write*). A chave fica só no Supabase, nunca neste repositório.

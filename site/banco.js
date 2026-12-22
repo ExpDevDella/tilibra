@@ -1,6 +1,6 @@
 // Login e dados no Supabase.
 import { createClient } from './vendor/supabase.mjs';
-import { DOMINIO, SUPABASE_CHAVE, SUPABASE_URL } from './config.js';
+import { DOMINIO, RESUMO_URL, SUPABASE_CHAVE, SUPABASE_URL } from './config.js';
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_CHAVE, { auth: { flowType: 'pkce', storageKey: 'tilibra-sessao' } });
 
@@ -39,6 +39,7 @@ export const listarEventos = () => todas(() => supabase.from('tilibra_eventos').
 export const listarReunioes = () => todas(() => supabase.from('tilibra_reunioes').select('*, tilibra_sinal_ha').order('criada_em', { ascending: false }).order('id'));
 export const listarFalas = (reuniao) => todas(() => supabase.from('tilibra_falas').select('id, inicio, texto, pessoa, corrigida').eq('reuniao_id', reuniao).order('inicio').order('id'));
 export const listarAnotacoes = (reuniao) => todas(() => supabase.from('tilibra_anotacoes').select('id, fala_id, autor, autor_nome, texto, criada_em, apagada').eq('reuniao_id', reuniao).order('criada_em').order('id'));
+export const listarTarefas = (reuniao) => todas(() => supabase.from('tilibra_tarefas').select('*').eq('reuniao_id', reuniao).order('ordem').order('id'));
 
 export const repetido = (e) => e?.code === '23505';
 export const criarEvento = async (nome) => certo(await supabase.from('tilibra_eventos').insert({ nome }).select('id, nome').single());
@@ -57,7 +58,7 @@ export const entrarNaReuniao = async (reuniao) => certo(await supabase.rpc('tili
  */
 export function acompanhar(reuniao, eu, { aoLigar, aoMudar, aoPresentes }) {
   const canal = supabase.channel(`tilibra:${reuniao}`, { config: { private: true, presence: { key: eu.id } } });
-  for (const [table, coluna] of [['tilibra_reunioes', 'id'], ['tilibra_falas', 'reuniao_id'], ['tilibra_anotacoes', 'reuniao_id']]) {
+  for (const [table, coluna] of [['tilibra_reunioes', 'id'], ['tilibra_falas', 'reuniao_id'], ['tilibra_anotacoes', 'reuniao_id'], ['tilibra_tarefas', 'reuniao_id']]) {
     canal.on('postgres_changes', { event: '*', schema: 'public', table, filter: `${coluna}=eq.${reuniao}` }, (m) => { if (m.eventType !== 'DELETE') aoMudar(table, m.new); });
   }
   canal.on('presence', { event: 'sync' }, () => aoPresentes(Object.entries(canal.presenceState()).map(([id, [p]]) => ({ id, nome: String(p?.nome ?? '') }))));
@@ -73,6 +74,13 @@ export function acompanhar(reuniao, eu, { aoLigar, aoMudar, aoPresentes }) {
 
 /** Usado pela Fila. */
 export async function enviar(tabela, linhas) {
+  if (tabela === 'tilibra_tarefas') {
+    // O texto entra uma vez só; depois, qualquer pessoa da reunião muda apenas feita e apagada.
+    const novas = linhas.filter((l) => l.texto).map(({ feita, apagada, ...l }) => l);
+    if (novas.length) certo(await supabase.from(tabela).upsert(novas, { ignoreDuplicates: true }));
+    for (const { id, feita, apagada } of linhas) if (feita !== undefined || apagada !== undefined) certo(await supabase.from(tabela).update({ feita, apagada }).eq('id', id));
+    return;
+  }
   if (tabela !== 'tilibra_reunioes') return certo(await supabase.from(tabela).upsert(linhas));
   for (const { id, ...mudanca } of linhas) certo(await supabase.from(tabela).update(mudanca).eq('id', id).select('id').single());
 }
@@ -82,4 +90,15 @@ export async function salvarNoGit(reuniao) {
   const { data, error } = await supabase.functions.invoke('tilibra-git', { body: { reuniao } });
   if (!error) return data;
   return error.context?.json ? error.context.json().catch(() => ({ erro: 'falhou' })) : { erro: 'falhou' };
+}
+
+/** Pede à IA o resumo e as tarefas. Devolve { resumo, comentarios, falas } ou { erro }: "cota" quando acabou o limite grátis do dia. */
+export async function resumir(reuniao) {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    const r = await fetch(RESUMO_URL, { method: 'POST', headers: { Authorization: `Bearer ${session.access_token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(reuniao), signal: AbortSignal.timeout(180000) });
+    return await r.json();
+  } catch {
+    return { erro: 'falhou' };
+  }
 }

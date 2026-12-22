@@ -19,7 +19,7 @@ const erros = [];
 const t0 = Date.now();
 const passou = () => ((Date.now() - t0) / 1000).toFixed(1);
 
-const { tabelas, git, rede, instalar, sessao, EU } = criarFalso();
+const { tabelas, git, rede, resumos, instalar, sessao, EU } = criarFalso();
 await instalar(contexto);
 
 let voltou = 0; // um pedido cortado pode aparecer no console logo depois que a conexão volta
@@ -84,7 +84,19 @@ if (modo === 'microfone') {
 await p.waitForFunction(() => document.querySelector('#estado').textContent === 'Encerrada', null, { timeout: 80000 });
 console.log('fim', passou());
 await p.waitForFunction(() => document.querySelector('#salvo').textContent.startsWith('Salvo no Git'), null, { timeout: 20000 });
+// O resumo sai sozinho ao encerrar, com os dois checklists separados.
+await p.waitForSelector('#topicos li', { timeout: 20000 });
+assert.equal(resumos.length, 1);
+assert.equal(resumos[0].comentarios.length, modo === 'microfone' ? 1 : 0);
+const listas = () => p.locator('#listas .caixa').allInnerTexts();
+assert.match((await listas())[0], modo === 'microfone' ? /pelos comentários[^]*Pedir orçamento/ : /pelos comentários[^]*Nenhum comentário/);
+assert.match((await listas())[1], /pela transcrição[^]*0 de 1[^]*Falar com o fornecedor[^]*Pessoa 1, até quinta-feira/);
+await p.waitForFunction(() => scrollY === 0); // a tela sobe até o resumo
+await p.screenshot(foto('11-resumo'));
 await p.locator('#vozes input').first().fill('Bia');
+assert.match(await p.textContent('#topicos'), /Bia vai falar/, 'o nome dado à voz entra no resumo');
+await p.locator('#listas .caixa').nth(1).getByRole('checkbox').check();
+assert.match((await listas())[1], /1 de 1[^]*Bia, até quinta-feira/);
 await p.fill('#titulo', 'Local do evento');
 await p.press('#titulo', 'Enter');
 await p.waitForSelector('nav a[aria-current]:has-text("Local do evento")');
@@ -134,6 +146,21 @@ await p.reload();
 await p.waitForSelector('#falas li');
 assert.deepEqual(await ler(), falas);
 assert.deepEqual(await p.locator('#anotacoes li').allInnerTexts(), notas);
+assert.ok(await p.locator('#listas .caixa').nth(1).getByRole('checkbox').isChecked());
+// Gerar de novo lê os comentários feitos depois e mantém o que já estava feito.
+await p.click('#gerar');
+await p.waitForFunction((n) => document.querySelectorAll('#listas .caixa:first-child li').length === n, notas.length);
+assert.ok(await p.locator('#listas .caixa').nth(1).getByRole('checkbox').isChecked());
+await p.getByRole('button', { name: 'Tirar da lista: Marcar na agenda' }).click();
+assert.equal(await p.locator('#listas .caixa').first().locator('li').count(), notas.length - 1);
+await p.waitForFunction(() => document.querySelector('#salvo').textContent.startsWith('Salvo'));
+assert.equal(tabelas.tilibra_tarefas.filter((t) => !t.apagada).length, notas.length);
+// Sem cota: avisa e não perde o resumo que já existe.
+rede.semResumo = true;
+await p.click('#gerar');
+await p.waitForFunction(() => /limite grátis/.test(document.querySelector('#estado-resumo').textContent));
+assert.equal(await p.locator('#topicos li').count(), 2);
+rede.semResumo = false;
 await p.setViewportSize({ width: 390, height: 844 });
 await p.screenshot(foto('5-celular'));
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a página passa da largura do celular');
@@ -158,6 +185,7 @@ await p.reload();
 await p.click('#recentes a');
 await p.waitForSelector('#falas li');
 assert.equal(await p.locator('#falas select').count(), 0);
+assert.ok(await p.locator('#topicos').isVisible() && await p.locator('#gerar').isHidden());
 assert.ok(await p.evaluate(() => document.querySelector('#titulo').readOnly));
 assert.equal(await p.locator('.nota').count(), notas.length);
 await p.screenshot(foto('8-de-outra-pessoa'));

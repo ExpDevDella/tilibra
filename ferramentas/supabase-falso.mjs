@@ -2,7 +2,8 @@
 // Guarda tudo na memória e imita as permissões que os testes usam; as de verdade são testadas em test/banco.
 export function criarFalso() {
   const EU = '00000000-0000-0000-0000-00000000000a';
-  const tabelas = { tilibra_eventos: [], tilibra_reunioes: [], tilibra_falas: [], tilibra_anotacoes: [] };
+  const tabelas = { tilibra_eventos: [], tilibra_reunioes: [], tilibra_falas: [], tilibra_anotacoes: [], tilibra_tarefas: [] };
+  const resumos = []; // o que foi pedido à IA
   const git = [];
   const rede = { foraDoAr: false };
   const participantes = new Set(); // "usuário reunião"
@@ -22,6 +23,20 @@ export function criarFalso() {
   }
 
   async function instalar(contexto) {
+    // A IA de mentira: um tópico, uma tarefa por comentário e uma para a primeira voz.
+    await contexto.route('https://tilibra-resumo.thiago-2dd.workers.dev/**', async (rota) => {
+      const headers = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' };
+      if (rota.request().method() === 'OPTIONS') return rota.fulfill({ status: 200, headers });
+      if (rede.semResumo) return rota.fulfill({ status: 200, headers, json: { erro: 'cota' } });
+      const { falas, comentarios } = rota.request().postDataJSON();
+      resumos.push({ falas, comentarios });
+      await new Promise((ok) => setTimeout(ok, 500));
+      return rota.fulfill({ status: 200, headers, json: {
+        resumo: [`A reunião teve ${falas.length} falas sobre o local do evento.`, 'Pessoa 1 vai falar com o fornecedor do ano passado.'],
+        comentarios: comentarios.map((c) => ({ texto: c.texto, quem: '', prazo: '', fala: c.fala })),
+        falas: [{ texto: 'Falar com o fornecedor do ano passado', quem: 'Pessoa 1', prazo: 'até quinta-feira', fala: 1 }],
+      } });
+    });
     await contexto.route('https://yhholpjhwvkvmmgewxjz.supabase.co/**', async (rota) => {
       const req = rota.request();
       const url = new URL(req.url());
@@ -49,13 +64,13 @@ export function criarFalso() {
       const um = req.headers().accept?.includes('pgrst.object');
       const dar = (r) => responder(200, um ? r[0] : r);
       if (req.method() === 'GET') {
-        const ordem = nome === 'tilibra_reunioes' ? (a, b) => Date.parse(b.criada_em) - Date.parse(a.criada_em) : (a, b) => (a.inicio ?? 0) - (b.inicio ?? 0);
+        const ordem = nome === 'tilibra_reunioes' ? (a, b) => Date.parse(b.criada_em) - Date.parse(a.criada_em) : (a, b) => (a.inicio ?? a.ordem ?? 0) - (b.inicio ?? b.ordem ?? 0);
         return dar(linhas.filter(bate).sort(ordem).slice(Number(url.searchParams.get('offset') ?? 0)).slice(0, 1000).map((l) => comSinal(nome, l)));
       }
       const agora = new Date().toISOString();
       if (req.method() === 'PATCH') {
         const mudanca = req.postDataJSON();
-        return dar(linhas.filter((l) => bate(l) && l.dono === usuario).map((l) => {
+        return dar(linhas.filter((l) => bate(l) && (nome === 'tilibra_tarefas' || l.dono === usuario)).map((l) => {
           Object.assign(l, mudanca, 'duracao' in mudanca && l.estado !== 'encerrada' && { viva_em: agora });
           anunciar(nome, 'UPDATE', l);
           return l;
@@ -63,10 +78,12 @@ export function criarFalso() {
       }
       return dar([req.postDataJSON()].flat().map((l) => {
         const velha = linhas.find((x) => x.id === l.id);
+        if (velha && nome === 'tilibra_tarefas') return velha;
         if (velha) { Object.assign(velha, l); anunciar(nome, 'UPDATE', velha); return velha; }
         const nova = { id: crypto.randomUUID(), ...l };
-        if (nome === 'tilibra_reunioes') Object.assign(nova, { dono: usuario, dono_nome: meuNome, estado: 'gravando', visibilidade: 'equipe', viva_em: null, nomes: {}, duracao: 0, criada_em: agora, arquivo: null, salva_em: null });
+        if (nome === 'tilibra_reunioes') Object.assign(nova, { dono: usuario, dono_nome: meuNome, estado: 'gravando', visibilidade: 'equipe', viva_em: null, nomes: {}, resumo: null, duracao: 0, criada_em: agora, arquivo: null, salva_em: null });
         if (nome === 'tilibra_anotacoes') Object.assign(nova, { autor: usuario, autor_nome: meuNome });
+        if (nome === 'tilibra_tarefas') Object.assign(nova, { feita: false, apagada: false });
         linhas.push(nova);
         anunciar(nome, 'INSERT', nova);
         return nova;
@@ -114,5 +131,5 @@ export function criarFalso() {
     const exp = Math.floor(Date.now() / 1000) + 86400;
     return JSON.stringify({ access_token: `${b64({ alg: 'HS256' })}.${b64({ sub: id, exp, email, nome })}.x`, refresh_token: 'x', token_type: 'bearer', expires_in: 86400, expires_at: exp, user: { id, email, user_metadata: { full_name: nome }, app_metadata: {} } });
   };
-  return { EU, tabelas, git, rede, instalar, sessao };
+  return { EU, tabelas, git, rede, resumos, instalar, sessao };
 }

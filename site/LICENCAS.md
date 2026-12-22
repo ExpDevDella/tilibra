@@ -9,3 +9,8 @@
 | ONNX Runtime Web | Microsoft | MIT |
 | supabase-js | Supabase | MIT |
 | qrcode-generator | Kazuhiko Arase | MIT |
+| Inter | The Inter Project Authors | OFL 1.1, em `fontes/LICENSE-inter.txt` |
+| Barlow Condensed | The Barlow Project Authors | OFL 1.1, em `fontes/LICENSE-barlow.txt` |
+| JetBrains Mono | The JetBrains Mono Project Authors | OFL 1.1 |
+
+A logo e o ícone em `marca/` são do Backstage, da EXP Produções.
