@@ -7,7 +7,8 @@ self.addEventListener('fetch', (e) => {
   if (new URL(request.url).origin !== self.location.origin) return;
   if (request.cache === 'only-if-cached' && request.mode !== 'same-origin') return;
   e.respondWith((async () => {
-    const r = await fetch(request);
+    // Sempre confere se há versão nova: página de uma versão com app.js de outra dá defeito.
+    const r = await fetch(request, { cache: 'no-cache' });
     if (r.type === 'opaqueredirect' || !r.status) return r;
     const h = new Headers(r.headers);
     h.set('Cross-Origin-Opener-Policy', 'same-origin');

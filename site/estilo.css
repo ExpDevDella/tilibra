@@ -1,5 +1,6 @@
 :root { color-scheme: dark; --fundo: #1e1e1e; --painel: #262626; --card: #2a2a2a; --linha: #3d3d3d; --borda: #6b6b6b; --texto: #e5e5e5; --suave: #b0b0b0; --roxo: #a78bfa; --roxo-claro: #c4b5fd; }
-html { scrollbar-gutter: stable; }
+/* Sem o gesto de puxar para recarregar, que no celular derrubaria a gravação. */
+html { scrollbar-gutter: stable; overscroll-behavior-y: contain; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body { margin: 0; background: var(--fundo); color: var(--texto); font: 16px/1.5 Inter, system-ui, sans-serif; }
