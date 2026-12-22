@@ -45,6 +45,8 @@ O `sw.js` acrescenta os cabeçalhos que liberam o uso de vários núcleos do pro
 
 ## Resumo
 
+O botão **Imagem** mostra o resumo e os dois checklists em uma página de 1080 × 1920, para baixar ou compartilhar (`site/imagem.js`, no desenho da imagem da lista de frete do Backstage). A letra diminui até caber; se nem assim couber, a imagem diz quantos itens ficaram de fora.
+
 `worker/resumo` é um Worker da Cloudflare (`tilibra-resumo`) na mesma conta do Backstage. Só atende quem tem login do Google da EXP, não guarda nem registra o texto, e usa o modelo Gemma 4 26B do Workers AI, sem chave nenhuma. No plano grátis são 10.000 neurons por dia; quando acabam, o pedido falha sem cobrar e a página avisa. Pela [política da Cloudflare](https://developers.cloudflare.com/workers-ai/platform/data-usage/), o texto não é guardado nem usado em treino.
 
 O resumo usa os nomes que as vozes têm ao encerrar. Onde ficou "Pessoa 2", a tela e o `.md` mostram o nome dado depois.

@@ -1,6 +1,7 @@
 import * as banco from './banco.js';
 import { Fila } from './fila.js';
 import { Gravador } from './gravador.js';
+import { desenharResumo } from './imagem.js';
 import { comNomes, cronometro, dataDe, horaMinuto, juntarVozes, LISTAS, nomeDaVoz, nomeValido, paraMarkdown, quemEPrazo, relogioDe } from './nota.js';
 import { casarRevisao } from './revisao.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -312,6 +313,7 @@ function mostrarResumo() {
   $('resumo').hidden = !pronta || (!r.resumo && !minha(r));
   $('titulo-falas').hidden = $('resumo').hidden;
   if ($('resumo').hidden) return;
+  $('ver-imagem').hidden = !r.resumo;
   $('gerar').hidden = !minha(r) || !!r.gerando;
   $('gerar').textContent = r.resumo ? 'Gerar de novo' : r.erroResumo ? 'Tentar de novo' : 'Gerar resumo';
   $('estado-resumo').textContent = r.gerando ? 'Lendo a reunião e escrevendo o resumo. Leva alguns segundos.'
@@ -351,6 +353,48 @@ function linhaDaTarefa(r, t) {
 
 const irAFala = (f) => f.card.scrollIntoView({ block: 'center', behavior: 'smooth' });
 $('gerar').addEventListener('click', () => gerarResumo(aberta));
+
+// ---------- resumo em imagem ----------
+
+let arquivoImagem = null;
+$('ver-imagem').addEventListener('click', async () => {
+  const r = aberta;
+  const d = new Date(marcosDe(r)[0].relogio);
+  const minutos = Math.max(1, Math.round(r.duracao / 60));
+  arquivoImagem = null;
+  $('aviso-imagem').hidden = true;
+  $('compartilhar-imagem').disabled = $('baixar-imagem').disabled = true;
+  $('janela-imagem').showModal();
+  try {
+    await desenharResumo($('imagem'), {
+      evento: pastaDe(r)?.nome ?? '', reuniao: r.nome, resumo: r.resumo, tarefas: r.tarefas, nomes: r.nomes,
+      quando: `${dataDe(d).split('-').reverse().join('/')} às ${horaMinuto(d)}, ${minutos} min`,
+    });
+    const png = await new Promise((ok) => $('imagem').toBlob(ok, 'image/png'));
+    // Pronto antes do toque: o celular só deixa compartilhar logo depois dele.
+    arquivoImagem = new File([png], `Resumo - ${r.nome}.png`, { type: 'image/png' });
+    $('compartilhar-imagem').hidden = !navigator.canShare?.({ files: [arquivoImagem] });
+    $('compartilhar-imagem').disabled = $('baixar-imagem').disabled = false;
+  } catch {
+    $('aviso-imagem').textContent = 'Não consegui montar a imagem. Confira a internet e tente de novo.';
+    $('aviso-imagem').hidden = false;
+  }
+});
+$('compartilhar-imagem').addEventListener('click', async () => {
+  try {
+    await navigator.share({ files: [arquivoImagem], title: 'Resumo da reunião' });
+  } catch (e) {
+    if (e.name === 'AbortError') return; // a pessoa desistiu
+    $('aviso-imagem').textContent = 'Este celular não deixou compartilhar. Use Baixar PNG.';
+    $('aviso-imagem').hidden = false;
+  }
+});
+$('baixar-imagem').addEventListener('click', () => {
+  const a = el('a', { href: URL.createObjectURL(arquivoImagem), download: arquivoImagem.name });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+});
+$('fechar-imagem').addEventListener('click', () => $('janela-imagem').close());
 
 // ---------- pastas e início ----------
 
@@ -656,7 +700,7 @@ function mostrarNome() {
 async function abrir(r) {
   aberta = r;
   abrirMenu(false);
-  if ($('convite').open) $('convite').close();
+  for (const d of [$('convite'), $('janela-imagem')]) if (d.open) d.close();
   abrirPessoas(false);
   document.body.dataset.tela = r ? 'nota' : 'inicio';
   $('inicio').hidden = !!r;

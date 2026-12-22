@@ -88,7 +88,7 @@
       </div>
       <section id="resumo" aria-label="Resumo" hidden>
         <div class="caixa destaque">
-          <div class="cabecalho"><h2>Resumo</h2><button id="gerar" class="texto"></button></div>
+          <div class="cabecalho"><h2>Resumo</h2><div class="linha"><button id="gerar" class="texto"></button><button id="ver-imagem">Imagem</button></div></div>
           <p id="estado-resumo" class="suave" aria-live="polite"></p>
           <ul id="topicos"></ul>
         </div>
@@ -149,6 +149,14 @@
       <p class="suave">Para abrir, é preciso entrar com uma conta @exp.rec.br.</p>
       <button id="fechar-convite">Fechar</button>
     </div>
+  </div>
+</dialog>
+<dialog id="janela-imagem" aria-labelledby="titulo-imagem">
+  <div class="imagem">
+    <h2 id="titulo-imagem">Resumo em imagem</h2>
+    <canvas id="imagem" role="img" aria-label="Prévia da imagem do resumo"></canvas>
+    <p id="aviso-imagem" class="aviso" role="alert" hidden></p>
+    <div class="linha"><button id="compartilhar-imagem" class="principal">Compartilhar</button><button id="baixar-imagem">Baixar PNG</button><button id="fechar-imagem" class="texto">Fechar</button></div>
   </div>
 </dialog>
 <script type="module" src="app.js"></script>

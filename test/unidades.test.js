@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { Fila } from '../site/fila.js';
 import { cronometro, juntarVozes, nomeValido, paraMarkdown, relogioDe } from '../site/nota.js';
+import { caber, quebrar, secoesDoResumo } from '../site/imagem.js';
 import { casarRevisao } from '../site/revisao.js';
 import { lerResposta, lerReuniao, montarPedido } from '../worker/resumo/pedido.js';
 import { codigoDoGit, gravar } from '../supabase/functions/tilibra-git/git.js';
@@ -227,4 +228,32 @@ test('Git: cria, não repete igual, renomeia e insiste no conflito', async () =>
   await gravar({ ...base, caminho: 'Evento 1/Kickoff.md', anterior: 'Evento 1/Reunião 1.md', texto: 'novo' });
   assert.deepEqual(g.arquivos, { 'Evento 1/Kickoff.md': 'novo' });
   await assert.rejects(gravar({ ...base, buscar: async () => new Response('{"message":"Bad credentials"}', { status: 401 }), caminho: 'a.md', texto: '' }), /401/);
+});
+
+const medir = (t) => t.length * 10;
+
+test('imagem do resumo: quebra o texto na largura e parte palavra comprida', () => {
+  assert.deepEqual(quebrar(medir, 'um dois  três', 80), ['um dois', 'três']);
+  assert.deepEqual(quebrar(medir, 'ab cdefghij k', 40), ['ab', 'cdef', 'ghij', 'k']);
+  assert.deepEqual(quebrar(medir, '', 40), []);
+});
+
+test('imagem do resumo: diminui a letra e, no menor tamanho, conta o que ficou de fora', () => {
+  const montar = (t, secoes) => secoes.map((s) => ({ ...s, altura: t * (s.itens.length + (s.fora ? 1 : 0)) }));
+  const secoes = [{ itens: [1, 2, 3, 4, 5, 6] }, { itens: [1, 2] }];
+  assert.equal(caber(secoes, montar, 1000).tamanho, 38);
+  assert.equal(caber(secoes, montar, 240).tamanho, 30);
+  const c = caber(secoes, montar, 150);
+  assert.equal(c.tamanho, 25);
+  assert.ok(c.altura <= 150);
+  assert.deepEqual(c.secoes.map((s) => [s.itens.length, s.fora]), [[3, 3], [2, 0]]);
+  assert.equal(secoes[0].itens.length, 6);
+});
+
+test('imagem do resumo: nomes das vozes, contagem e lista vazia', () => {
+  const s = secoesDoResumo({ resumo: ['Pessoa 2 falou.'], nomes: { 1: 'Ana' }, tarefas: [{ origem: 'fala', texto: 'Ligar', quem: 'Pessoa 2', prazo: '', feita: true }] });
+  assert.equal(s[0].itens[0].texto, 'Ana falou.');
+  assert.ok(s[1].itens[0].vazio);
+  assert.equal(s[2].contagem, '1 de 1');
+  assert.match(s[2].itens[0].detalhe, /Ana/);
 });
