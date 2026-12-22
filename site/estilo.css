@@ -1,6 +1,8 @@
 /* Cores, letras e formas do Backstage (app/css/tokens.css, tema Roxo). */
 @font-face { font-family: Inter; src: url(fontes/inter.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "Barlow Condensed"; src: url(fontes/barlow-condensed-800.woff2) format("woff2"); font-weight: 800; font-display: swap; }
+@font-face { font-family: "Barlow Condensed"; src: url(fontes/barlow-condensed-600.woff2) format("woff2"); font-weight: 600; font-display: swap; }
+@font-face { font-family: "JetBrains Mono"; src: url(fontes/jetbrains-mono-700.woff2) format("woff2"); font-weight: 700; font-display: swap; }
 @font-face { font-family: "JetBrains Mono"; src: url(fontes/jetbrains-mono-500.woff2) format("woff2"); font-weight: 500; font-display: swap; }
 :root {
   color-scheme: dark;
@@ -118,7 +120,8 @@ option { color: var(--texto); background: var(--card); }
 #topicos:empty, #listas:empty { display: none; }
 #topicos li::marker { color: var(--laranja); }
 #listas { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; align-items: start; }
-#gerar { margin: -10px -12px -10px auto; }
+#baixar-png { align-self: flex-start; max-width: 100%; margin: -4px 0 4px -12px; text-align: left; text-decoration: underline; text-underline-offset: 3px; overflow-wrap: anywhere; }
+#resumo .cabecalho .linha { gap: 4px; margin: -6px 0; }
 .selo { padding: 2px 9px; border-radius: 99px; font-size: 12px; background: var(--ativo); color: var(--roxo-claro); white-space: nowrap; }
 .tarefas { list-style: none; padding: 0; }
 .tarefas li { display: flex; align-items: center; gap: 4px; border-top: 1px solid var(--linha); }
@@ -156,6 +159,9 @@ label[for="comentario"] { font-size: 14px; font-weight: 500; margin-bottom: -8px
 dialog { width: min(420px, calc(100vw - 32px)); background: var(--card); color: var(--texto); border: 1px solid var(--borda); border-radius: 12px; padding: 24px; }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
 #convite { width: min(680px, calc(100vw - 32px)); }
+#janela-imagem { padding: 16px; }
+.imagem { display: flex; flex-direction: column; gap: 12px; }
+#imagem { align-self: center; max-width: 100%; height: auto; max-height: calc(100dvh - 210px); aspect-ratio: 9 / 16; border: 1px solid var(--linha); border-radius: 8px; }
 .convite { display: flex; flex-wrap: wrap; gap: 24px; }
 .convite > div { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
 #qr { flex: none; width: 184px; height: 184px; background: #fff; border-radius: 8px; }

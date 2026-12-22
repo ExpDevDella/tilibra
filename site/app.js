@@ -1,6 +1,7 @@
 import * as banco from './banco.js';
 import { Fila } from './fila.js';
 import { Gravador } from './gravador.js';
+import { desenharResumo } from './imagem.js';
 import { comNomes, cronometro, dataDe, horaMinuto, juntarVozes, LISTAS, nomeDaVoz, nomeValido, paraMarkdown, quemEPrazo, relogioDe } from './nota.js';
 import { casarRevisao } from './revisao.js';
 import qrcode from './vendor/qrcode.mjs';
@@ -250,10 +251,15 @@ const guardarReuniao = (r, ...campos) => fila.por('tilibra_reunioes', { id: r.id
 
 async function mandarAoGit(r) {
   if (!(await fila.esvaziar())) return;
-  const resposta = await banco.salvarNoGit(r.id);
+  let png;
+  try {
+    if (minha(r) && r.estado === 'encerrada' && r.resumo && r.falas) png = await emBase64(await pngDoResumo(r));
+  } catch (e) { console.warn('O PNG do resumo não foi desenhado; a nota vai sem ele.', e); }
+  const resposta = await banco.salvarNoGit(r.id, png);
   erroGit = resposta.erro ?? '';
   if (!resposta.erro) Object.assign(r, resposta);
   mostrarSalvo();
+  if (aberta === r) mostrarResumo();
 }
 
 const relogiosGit = new Map();
@@ -312,6 +318,8 @@ function mostrarResumo() {
   $('resumo').hidden = !pronta || (!r.resumo && !minha(r));
   $('titulo-falas').hidden = $('resumo').hidden;
   if ($('resumo').hidden) return;
+  $('ver-imagem').hidden = $('baixar-png').hidden = !r.resumo;
+  $('baixar-png').textContent = `Baixar ${nomeDoPng(r)}`;
   $('gerar').hidden = !minha(r) || !!r.gerando;
   $('gerar').textContent = r.resumo ? 'Gerar de novo' : r.erroResumo ? 'Tentar de novo' : 'Gerar resumo';
   $('estado-resumo').textContent = r.gerando ? 'Lendo a reunião e escrevendo o resumo. Leva alguns segundos.'
@@ -351,6 +359,73 @@ function linhaDaTarefa(r, t) {
 
 const irAFala = (f) => f.card.scrollIntoView({ block: 'center', behavior: 'smooth' });
 $('gerar').addEventListener('click', () => gerarResumo(aberta));
+
+// ---------- resumo em imagem ----------
+
+const nomeDoPng = (r) => `Resumo - ${r.nome}.png`;
+async function pngDoResumo(r, tela = document.createElement('canvas')) {
+  const d = new Date(marcosDe(r)[0].relogio);
+  await desenharResumo(tela, {
+    evento: pastaDe(r)?.nome ?? '', reuniao: r.nome, resumo: r.resumo, tarefas: r.tarefas, nomes: r.nomes,
+    quando: `${dataDe(d).split('-').reverse().join('/')} às ${horaMinuto(d)}, ${Math.max(1, Math.round(r.duracao / 60))} min`,
+  });
+  return new Promise((ok) => tela.toBlob(ok, 'image/png'));
+}
+const emBase64 = (blob) => new Promise((ok, erro) => {
+  const f = new FileReader();
+  f.onload = () => ok(f.result.split(',')[1]);
+  f.onerror = () => erro(f.error);
+  f.readAsDataURL(blob);
+});
+function baixarArquivo(blob, nome) {
+  const a = el('a', { href: URL.createObjectURL(blob), download: nome });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+}
+
+$('baixar-png').addEventListener('click', async () => {
+  const r = aberta;
+  $('baixar-png').disabled = true;
+  try {
+    // Sem a cópia do Git (ainda subindo, ou o Git fora do ar), desenha a mesma imagem aqui.
+    const png = await (r.imagem ? banco.baixarImagem(r.id) : pngDoResumo(r)).catch(() => pngDoResumo(r));
+    baixarArquivo(new Blob([png], { type: 'image/png' }), nomeDoPng(r));
+  } catch {
+    if (aberta === r) avisar('Não consegui baixar a imagem. Confira a internet e tente de novo.');
+  } finally {
+    $('baixar-png').disabled = false;
+  }
+});
+
+let arquivoImagem = null;
+$('ver-imagem').addEventListener('click', async () => {
+  const r = aberta;
+  arquivoImagem = null;
+  $('aviso-imagem').hidden = true;
+  $('compartilhar-imagem').disabled = $('baixar-imagem').disabled = true;
+  $('janela-imagem').showModal();
+  try {
+    const png = await pngDoResumo(r, $('imagem'));
+    // Pronto antes do toque: o celular só deixa compartilhar logo depois dele.
+    arquivoImagem = new File([png], nomeDoPng(r), { type: 'image/png' });
+    $('compartilhar-imagem').hidden = !navigator.canShare?.({ files: [arquivoImagem] });
+    $('compartilhar-imagem').disabled = $('baixar-imagem').disabled = false;
+  } catch {
+    $('aviso-imagem').textContent = 'Não consegui montar a imagem. Confira a internet e tente de novo.';
+    $('aviso-imagem').hidden = false;
+  }
+});
+$('compartilhar-imagem').addEventListener('click', async () => {
+  try {
+    await navigator.share({ files: [arquivoImagem], title: 'Resumo da reunião' });
+  } catch (e) {
+    if (e.name === 'AbortError') return; // a pessoa desistiu
+    $('aviso-imagem').textContent = 'Este celular não deixou compartilhar. Use Baixar PNG.';
+    $('aviso-imagem').hidden = false;
+  }
+});
+$('baixar-imagem').addEventListener('click', () => baixarArquivo(arquivoImagem, arquivoImagem.name));
+$('fechar-imagem').addEventListener('click', () => $('janela-imagem').close());
 
 // ---------- pastas e início ----------
 
@@ -656,7 +731,7 @@ function mostrarNome() {
 async function abrir(r) {
   aberta = r;
   abrirMenu(false);
-  if ($('convite').open) $('convite').close();
+  for (const d of [$('convite'), $('janela-imagem')]) if (d.open) d.close();
   abrirPessoas(false);
   document.body.dataset.tela = r ? 'nota' : 'inicio';
   $('inicio').hidden = !!r;
@@ -710,6 +785,8 @@ async function abrir(r) {
     $('comentario').focus({ preventScroll: true });
   }
   ajustarCanais();
+  // A página pode ter sido fechada antes de o PNG do resumo chegar ao Git.
+  if (minha(r) && r !== ativa && r.resumo && !r.imagem) gitDepois(r);
 }
 
 async function seguirEndereco() {
@@ -758,9 +835,7 @@ $('titulo').addEventListener('change', async () => {
 $('baixar').addEventListener('click', () => {
   const r = aberta;
   const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes, anotacoes: r.anotacoes, resumo: r.resumo, tarefas: r.tarefas });
-  const a = el('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `${r.nome}.md` });
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  baixarArquivo(new Blob([md], { type: 'text/markdown' }), `${r.nome}.md`);
 });
 
 // ---------- convidar ----------

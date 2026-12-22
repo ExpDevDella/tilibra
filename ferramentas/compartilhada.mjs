@@ -1,6 +1,7 @@
 // Teste da reunião compartilhada: Ana grava pelo microfone e Bruno acompanha em outro navegador.
 // Mesmos requisitos do navegador.mjs. A transcrição é de verdade; login, banco e Realtime são de mentira.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { criarFalso } from './supabase-falso.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const raiz = new URL('..', import.meta.url).pathname;
@@ -99,6 +100,11 @@ await bruno.waitForFunction(() => document.querySelector('#estado').textContent 
 const ler = (p) => p.$$eval('#falas li', (ls) => ls.map((l) => `${l.querySelector('.quem').selectedOptions?.[0].text ?? l.querySelector('.quem').textContent} | ${l.querySelector('.fala p').textContent}`));
 await bruno.waitForTimeout(1500);
 assert.deepEqual(await ler(bruno), await ler(ana));
+// O PNG que Ana mandou ao Git aparece para Bruno, que baixa o mesmo arquivo.
+await bruno.waitForSelector('#baixar-png:not([hidden])', { timeout: 20000 });
+for (let i = 0; !falso.pngs.size && i < 100; i++) await bruno.waitForTimeout(100);
+const [png] = await Promise.all([bruno.waitForEvent('download'), bruno.click('#baixar-png')]);
+assert.ok(readFileSync(await png.path()).equals([...falso.pngs.values()][0]), 'baixa a cópia do Git');
 await ana.click('#convidar');
 await ana.setViewportSize({ width: 390, height: 844 });
 await ana.screenshot(foto('5-convite-estreito'));

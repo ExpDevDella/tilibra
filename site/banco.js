@@ -85,11 +85,16 @@ export async function enviar(tabela, linhas) {
   for (const { id, ...mudanca } of linhas) certo(await supabase.from(tabela).update(mudanca).eq('id', id).select('id').single());
 }
 
-/** Manda o .md para o Git. Devolve { salva_em } ou { erro }. */
-export async function salvarNoGit(reuniao) {
-  const { data, error } = await supabase.functions.invoke('tilibra-git', { body: { reuniao } });
+/** Manda o .md para o Git e, se vier, o PNG do resumo em base64. Devolve { salva_em, imagem } ou { erro }. */
+export async function salvarNoGit(reuniao, imagem) {
+  const { data, error } = await supabase.functions.invoke('tilibra-git', { body: { reuniao, imagem } });
   if (!error) return data;
   return error.context?.json ? error.context.json().catch(() => ({ erro: 'falhou' })) : { erro: 'falhou' };
+}
+
+/** O PNG do resumo guardado no Git. O repositório é privado, então quem busca é a função, com o login de quem pede. */
+export async function baixarImagem(reuniao) {
+  return certo(await supabase.functions.invoke('tilibra-git', { body: { reuniao, baixar: true } }));
 }
 
 /** Pede à IA o resumo e as tarefas. Devolve { resumo, comentarios, falas } ou { erro }: "cota" quando acabou o limite grátis do dia. */

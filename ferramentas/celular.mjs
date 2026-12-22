@@ -1,11 +1,12 @@
 // Teste da tela de gravação no celular (Pixel 7 simulado). Mesmos requisitos do navegador.mjs.
 // O teclado de verdade não existe aqui: ele é imitado diminuindo a altura da tela.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { criarFalso } from './supabase-falso.mjs';
 const { chromium, devices } = await import(process.env.PLAYWRIGHT ?? 'playwright');
 const raiz = new URL('..', import.meta.url).pathname;
 const f = criarFalso();
-const n = await chromium.launch({ channel: process.env.CHROME ? undefined : 'chrome', executablePath: process.env.CHROME, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${raiz}test/reuniao.wav%noloop`] });
+const n = await chromium.launch({ env: { ...process.env, LC_ALL: 'C.UTF-8' }, channel: process.env.CHROME ? undefined : 'chrome', executablePath: process.env.CHROME, args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${raiz}test/reuniao.wav%noloop`] });
 const c = await n.newContext({ ...devices['Pixel 7'], permissions: ['microphone'] });
 await f.instalar(c);
 await c.addInitScript((s) => localStorage.setItem('tilibra-sessao', s), f.sessao(f.EU, 'Ana'));
@@ -62,6 +63,34 @@ await p.tap('#abrir-pessoas');
 await p.waitForTimeout(200);
 await foto('6');
 assert.notEqual(await foco(), 'comentario', 'o teclado fecha quando a reunião acaba');
+await p.keyboard.press('Escape');
+await p.reload();
+await p.waitForSelector('#ver-imagem', { state: 'visible', timeout: 30000 });
+await p.evaluate(() => {
+  navigator.canShare = () => true;
+  navigator.share = async ({ files }) => { window.enviado = [files[0].name, files[0].type, files[0].size]; };
+});
+// A página recarregou logo depois do resumo: ao abrir de novo, o PNG ainda vai para o Git, e o link baixa essa cópia.
+for (let i = 0; !f.pngs.size && i < 100; i++) await p.waitForTimeout(100);
+await p.waitForTimeout(300);
+const [doGit] = await Promise.all([p.waitForEvent('download'), p.tap('#baixar-png')]);
+assert.match(doGit.suggestedFilename(), /^Resumo - .+\.png$/);
+assert.ok(readFileSync(await doGit.path()).equals([...f.pngs.values()][0]), 'baixa a cópia do Git');
+assert.equal(readFileSync(await doGit.path()).readUInt32BE(20), 1920);
+await foto('8');
+await p.tap('#ver-imagem');
+await p.waitForSelector('#compartilhar-imagem:enabled');
+await foto('7');
+assert.deepEqual(await p.evaluate(() => { const c = document.querySelector('#imagem'); return [c.width, c.height]; }), [1080, 1920]);
+assert.ok(await p.evaluate(() => { const b = document.querySelector('#fechar-imagem').getBoundingClientRect(); return b.bottom <= innerHeight && document.documentElement.scrollWidth <= innerWidth; }), 'a prévia e os botões cabem na tela');
+await p.tap('#compartilhar-imagem');
+const enviado = await p.evaluate(() => window.enviado);
+assert.match(enviado[0], /^Resumo - .+\.png$/);
+assert.equal(enviado[1], 'image/png');
+const [baixado] = await Promise.all([p.waitForEvent('download'), p.tap('#baixar-imagem')]);
+assert.match(baixado.suggestedFilename(), /^Resumo - .+\.png$/);
+await p.tap('#fechar-imagem');
+assert.ok(await p.locator('#janela-imagem').isHidden());
 assert.deepEqual(erros, []);
 console.log('tudo certo');
 await n.close();
