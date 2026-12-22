@@ -14,6 +14,7 @@ a { color: var(--roxo-claro); }
 .caixa { background: var(--painel); border: 1px solid var(--linha); border-radius: 12px; padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 button, .botao, input, select { font: inherit; color: var(--texto); min-height: 44px; border-radius: 6px; border: 1px solid var(--borda); }
 button, .botao { font-size: 15px; font-weight: 600; padding: 0 16px; background: transparent; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 10px; }
+a.botao { color: var(--texto); text-decoration: none; }
 button:hover, .botao:hover { background: #333; }
 button.principal { background: var(--roxo); border-color: var(--roxo); color: #17121f; }
 button.principal:hover { background: var(--roxo-claro); }
@@ -51,6 +52,12 @@ nav { background: var(--painel); border-right: 1px solid var(--linha); padding: 
 #inicio, #nota { display: flex; flex-direction: column; gap: 18px; }
 #inicio { max-width: 760px; }
 #inicio .botao { align-self: flex-start; }
+#agora { border-color: var(--roxo); }
+#agora h2::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #f87171; }
+#lista-agora { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+#lista-agora li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+#lista-agora small { display: block; color: var(--suave); font-size: 14px; }
+#lista-agora span { min-width: 0; overflow-wrap: anywhere; }
 #recentes { list-style: none; padding: 0; }
 #recentes a { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 56px; padding: 8px 0; border-top: 1px solid var(--linha); color: var(--texto); text-decoration: none; }
 #recentes a:hover { color: var(--roxo-claro); }
@@ -103,6 +110,15 @@ label[for="comentario"] { font-size: 14px; font-weight: 500; margin-bottom: -8px
 
 dialog { width: min(420px, calc(100vw - 32px)); background: var(--painel); color: var(--texto); border: 1px solid var(--borda); border-radius: 12px; padding: 24px; }
 dialog::backdrop { background: rgb(0 0 0 / .6); }
+#convite { width: min(680px, calc(100vw - 32px)); }
+.convite { display: flex; flex-wrap: wrap; gap: 24px; }
+.convite > div { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 14px; align-items: flex-start; }
+#qr { flex: none; width: 184px; height: 184px; background: #fff; border-radius: 8px; }
+#titulo-convite, #link-convite { overflow-wrap: anywhere; max-width: 100%; }
+fieldset { border: 0; padding: 0; margin: 0; }
+legend { padding: 0; font-size: 14px; font-weight: 600; }
+fieldset label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
+fieldset input { width: 18px; min-height: 18px; height: 18px; flex: none; accent-color: var(--roxo); }
 dialog form { display: flex; flex-direction: column; gap: 14px; }
 
 @media (max-width: 1080px) {

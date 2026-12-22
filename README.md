@@ -4,7 +4,7 @@ Anotação de reuniões: ouve, transcreve, separa quem falou e marca a hora de c
 
 A transcrição roda no navegador: não há serviço pago, e o áudio não sai do computador de quem grava nem é guardado. O texto fica no Supabase da EXP e, em `.md`, no repositório privado `tilibra-notas`.
 
-Prontas: etapa 1 (voz) e etapa 2 (login, pastas e notas). Etapa 3: comentários presos a cada fala. Faltam a reunião compartilhada ao vivo e o celular.
+Prontas: voz, login com pastas e notas, comentários presos a cada fala e reunião compartilhada ao vivo. Falta o celular.
 
 ## Usar
 
@@ -12,6 +12,7 @@ Prontas: etapa 1 (voz) e etapa 2 (login, pastas e notas). Etapa 3: comentários 
 2. Crie uma pasta para o evento e clique em **Nova anotação**. A gravação começa na hora; no primeiro uso, o navegador baixa cerca de 700 MB antes de mostrar o texto.
 3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome (vozes com o mesmo nome viram uma pessoa só) e clique no título para renomear.
 4. Para comentar, escreva no painel **Anotar** e aperte Enter. O comentário vai para a última fala, ou para a que você escolher em **Comentar**.
+5. Em **Convidar**, mande o link por QR code, WhatsApp ou copiando. Quem abre acompanha as falas ao vivo e comenta no próprio computador. Com **Só quem tem o link**, a reunião não aparece para o resto da equipe.
 
 ## Desenvolver
 
@@ -25,7 +26,7 @@ npm run vendor         # depois de mudar site/nota.js ou atualizar bibliotecas
 
 Para não baixar os modelos grandes da internet, coloque `encoder.int8.onnx`, `decoder.int8.onnx` e `joiner.int8.onnx` em `grande/` (fora do Git).
 
-`ferramentas/navegador.mjs arquivo` e `ferramentas/navegador.mjs microfone` testam a página inteira num Chrome, com a reunião sintética de `test/` e um login e um banco de mentira. Precisam do Playwright (`PLAYWRIGHT=caminho/index.mjs`).
+`ferramentas/navegador.mjs arquivo` e `ferramentas/navegador.mjs microfone` testam a página inteira num Chrome, com a reunião sintética de `test/` e um login e um banco de mentira. `ferramentas/compartilhada.mjs` testa duas pessoas na mesma reunião. Precisam do Playwright (`PLAYWRIGHT=caminho/index.mjs`).
 
 ## Como funciona
 
@@ -42,8 +43,9 @@ O `sw.js` acrescenta os cabeçalhos que liberam o uso de vários núcleos do pro
 
 ## Dados
 
-- `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo; só quem gravou muda a reunião. Todos podem anotar, e cada um só apaga as próprias anotações. `supabase/desfazer_tilibra.sql` remove tudo.
+- `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo, menos as reuniões marcadas "só quem tem o link", que exigem abrir o link uma vez (`tilibra_participantes`); só quem gravou muda a reunião. Todos podem anotar, e cada um só apaga as próprias anotações. `supabase/desfazer_tilibra.sql` remove tudo.
 - `site/fila.js`: o que ainda não chegou ao banco fica guardado no aparelho e é reenviado.
+- Ao vivo: as falas e os comentários chegam pelo Realtime do Supabase, num canal por reunião. Sem ele, a página busca as novidades a cada 15 segundos. Quem grava dá sinal a cada 30 segundos; sem sinal por 2 minutos, a reunião aparece como interrompida.
 - `supabase/functions/tilibra-git`: grava o `.md` no Git. Usa o segredo `TILIBRA_GITHUB_TOKEN`, uma chave do GitHub que só acessa `tilibra-notas` (*Contents: Read and write*). A chave fica só no Supabase, nunca neste repositório.
 - No Supabase, em *Authentication > URL Configuration*, o endereço `https://expdevdella.github.io/tilibra/` precisa estar em *Redirect URLs*.
 

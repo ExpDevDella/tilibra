@@ -8,3 +8,4 @@
 | Silero VAD | Silero Team | MIT |
 | ONNX Runtime Web | Microsoft | MIT |
 | supabase-js | Supabase | MIT |
+| qrcode-generator | Kazuhiko Arase | MIT |

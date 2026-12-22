@@ -36,14 +36,40 @@ async function todas(consulta) {
 }
 
 export const listarEventos = () => todas(() => supabase.from('tilibra_eventos').select('id, nome').order('nome').order('id'));
-export const listarReunioes = () => todas(() => supabase.from('tilibra_reunioes').select('*').order('criada_em', { ascending: false }).order('id'));
+export const listarReunioes = () => todas(() => supabase.from('tilibra_reunioes').select('*, tilibra_sinal_ha').order('criada_em', { ascending: false }).order('id'));
 export const listarFalas = (reuniao) => todas(() => supabase.from('tilibra_falas').select('id, inicio, texto, pessoa, corrigida').eq('reuniao_id', reuniao).order('inicio').order('id'));
-export const listarAnotacoes = (reuniao) => todas(() => supabase.from('tilibra_anotacoes').select('id, fala_id, autor, autor_nome, texto, criada_em').eq('reuniao_id', reuniao).eq('apagada', false).order('criada_em').order('id'));
+export const listarAnotacoes = (reuniao) => todas(() => supabase.from('tilibra_anotacoes').select('id, fala_id, autor, autor_nome, texto, criada_em, apagada').eq('reuniao_id', reuniao).order('criada_em').order('id'));
 
 export const repetido = (e) => e?.code === '23505';
 export const criarEvento = async (nome) => certo(await supabase.from('tilibra_eventos').insert({ nome }).select('id, nome').single());
 export const criarReuniao = async (linha) => certo(await supabase.from('tilibra_reunioes').insert(linha).select('*').single());
 export const renomearReuniao = async (id, nome) => certo(await supabase.from('tilibra_reunioes').update({ nome }).eq('id', id).select('id').single());
+
+/** As reuniões que ainda não foram encerradas; tilibra_sinal_ha diz há quantos segundos quem grava deu sinal. */
+export const listarAbertas = async () => certo(await supabase.from('tilibra_reunioes').select('*, tilibra_sinal_ha').neq('estado', 'encerrada'));
+export const lerReuniao = async (id) => certo(await supabase.from('tilibra_reunioes').select('*, tilibra_sinal_ha').eq('id', id).single());
+/** Registra que a pessoa tem o link. Devolve false se a reunião não existe. */
+export const entrarNaReuniao = async (reuniao) => certo(await supabase.rpc('tilibra_entrar', { reuniao }));
+
+/**
+ * Recebe ao vivo o que muda na reunião e quem está com ela aberta.
+ * aoLigar roda a cada conexão, para buscar o que chegou antes dela.
+ */
+export function acompanhar(reuniao, eu, { aoLigar, aoMudar, aoPresentes }) {
+  const canal = supabase.channel(`tilibra:${reuniao}`, { config: { private: true, presence: { key: eu.id } } });
+  for (const [table, coluna] of [['tilibra_reunioes', 'id'], ['tilibra_falas', 'reuniao_id'], ['tilibra_anotacoes', 'reuniao_id']]) {
+    canal.on('postgres_changes', { event: '*', schema: 'public', table, filter: `${coluna}=eq.${reuniao}` }, (m) => { if (m.eventType !== 'DELETE') aoMudar(table, m.new); });
+  }
+  canal.on('presence', { event: 'sync' }, () => aoPresentes(Object.entries(canal.presenceState()).map(([id, [p]]) => ({ id, nome: String(p?.nome ?? '') }))));
+  const acompanhante = { ligado: false, sair: () => supabase.removeChannel(canal) };
+  supabase.realtime.setAuth().then(() => canal.subscribe((estado) => {
+    acompanhante.ligado = estado === 'SUBSCRIBED';
+    if (!acompanhante.ligado) return;
+    canal.track({ nome: eu.nome });
+    aoLigar();
+  }));
+  return acompanhante;
+}
 
 /** Usado pela Fila. */
 export async function enviar(tabela, linhas) {
