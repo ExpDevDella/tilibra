@@ -77,7 +77,7 @@ async function transcreverProximo() {
   }
   for (const f of novas) {
     falas.push(f);
-    enviar('fala', { fala: { inicio: f.inicio, texto: f.texto, pessoa: f.pessoa } });
+    enviar('fala', { fala: { inicio: f.inicio, texto: f.texto, pessoa: f.pessoa }, acertos: f.acertos });
   }
   enviar('ritmo', { segundos: (performance.now() - t0) / 1000, audio: trecho.audio.length / 16000, espera: trechos.length });
 }

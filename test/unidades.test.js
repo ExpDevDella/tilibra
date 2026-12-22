@@ -54,7 +54,8 @@ test('só sobram pedaços do nosso alfabeto', () => {
 });
 
 test('pedaços viram palavras e marcas de controle somem', () => {
-  const p = (texto, inicio) => ({ texto, inicio, fim: inicio + 0.1 });
+  const p = (texto, inicio, acerto = 1) => ({ texto, inicio, fim: inicio + 0.1, acerto });
+  assert.equal(juntarPalavras([p('▁reu', 0, 0.9), p('nião', 0.1, 0.4)])[0].acerto, 0.4);
   assert.deepEqual(juntarPalavras([p('▁reu', 0), p('nião', 0.1), p('.', 0.2), p('<pad>', 0.3), p('▁hoje', 0.4)]).map((x) => x.texto), ['reunião.', 'hoje']);
 });
 

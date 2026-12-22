@@ -2,7 +2,7 @@
 const TAXA = 16000;
 
 export class Gravador {
-  /** avisos: { preparando(fracao), pronto(), semPreparo(msg), fala(f), perdido(inicio), revisao(pessoas), ritmo(r), tempo(segundos), semMicrofone() } */
+  /** avisos: { preparando(fracao), pronto(), semPreparo(msg), fala(f, acertos), perdido(inicio), revisao(pessoas), ritmo(r), tempo(segundos), semMicrofone() } */
   constructor(avisos) {
     this.avisos = avisos;
     this.pronto = false;
@@ -39,7 +39,7 @@ export class Gravador {
     } else if (data.tipo === 'sem-preparo') {
       this.preparando = false;
       this.avisos.semPreparo(data.mensagem);
-    } else if (data.tipo === 'fala') this.avisos.fala(data.fala);
+    } else if (data.tipo === 'fala') this.avisos.fala(data.fala, data.acertos);
     else if (data.tipo === 'perdido') this.avisos.perdido(data.inicio);
     else if (data.tipo === 'erro') this.avisos.perdido(this.segundos);
     else if (data.tipo === 'revisao') this.avisos.revisao(data.pessoas);

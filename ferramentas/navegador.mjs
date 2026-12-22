@@ -22,8 +22,9 @@ const passou = () => ((Date.now() - t0) / 1000).toFixed(1);
 const { tabelas, git, rede, instalar, sessao, EU } = criarFalso();
 await instalar(contexto);
 
+let voltou = 0; // um pedido cortado pode aparecer no console logo depois que a conexão volta
 const p = await contexto.newPage();
-p.on('console', (m) => m.type() === 'error' && !rede.foraDoAr && erros.push(m.text().slice(0, 300)));
+p.on('console', (m) => m.type() === 'error' && !rede.foraDoAr && Date.now() - voltou > 1500 && erros.push(m.text().slice(0, 300)));
 p.on('pageerror', (e) => erros.push(`EXCEÇÃO ${e.message.slice(0, 300)}`));
 p.on('dialog', (d) => d.accept());
 
@@ -73,6 +74,7 @@ if (modo === 'microfone') {
   assert.equal(await p.locator('#falas li:has(.nota) .fala p').first().textContent(), antes);
   assert.equal(await p.inputValue('#comentario'), '');
   rede.foraDoAr = false;
+  voltou = Date.now();
   await p.click('#pausar');
   await p.waitForFunction(() => document.querySelector('#estado').textContent === 'Pausada');
   await p.click('#pausar');

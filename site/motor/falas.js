@@ -27,7 +27,7 @@ export class Motor {
     this.ultima = 0;
   }
 
-  /** Devolve [{ inicio, fim, texto, pessoa, duracao, impressao }], em segundos de reunião. */
+  /** Devolve [{ inicio, fim, texto, pessoa, duracao, impressao, acertos }], em segundos de reunião. */
   async processar({ audio, inicio }) {
     const palavras = await this.transcritor.transcrever(audio);
     if (!palavras.length) return [];
@@ -40,12 +40,14 @@ export class Motor {
       const pessoa = this.pessoas.identificar(impressao, duracao, this.ultima);
       this.ultima = pessoa;
       const texto = ditas.map((p) => p.texto).join(' ');
+      const acertos = ditas.map((p) => p.acerto);
       const u = falas[falas.length - 1];
       if (u && u.pessoa === pessoa && ditas[0].inicio + inicio - u.fim < 0.8) {
         u.texto += ' ' + texto;
+        u.acertos.push(...acertos);
         u.fim = inicio + t.fim;
         if (u.duracao < duracao) Object.assign(u, { impressao, duracao });
-      } else falas.push({ inicio: inicio + ditas[0].inicio, fim: inicio + t.fim, texto, pessoa, duracao, impressao });
+      } else falas.push({ inicio: inicio + ditas[0].inicio, fim: inicio + t.fim, texto, pessoa, duracao, impressao, acertos });
     }
     return falas;
   }

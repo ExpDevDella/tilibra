@@ -48,8 +48,8 @@
     </section>
 
     <section id="nota" hidden>
-      <a class="voltar" href="#">Pastas</a>
       <header>
+        <a class="voltar" href="#" aria-label="Voltar para as pastas"><span>Pastas</span></a>
         <div class="titulo">
           <p id="pasta-da-nota" class="suave"></p>
           <input id="titulo" aria-label="Nome da reunião" maxlength="80" autocomplete="off">
@@ -70,13 +70,13 @@
         <progress id="barra" max="1" value="0" aria-label="Preparação da transcrição"></progress>
         <button id="tentar" hidden>Tentar de novo</button>
       </div>
-      <p id="ritmo" class="suave"></p>
       <p id="vazio" class="vazio"></p>
       <ol id="falas"></ol>
     </section>
   </main>
 
   <aside id="lado" hidden>
+    <div id="pe">
     <!-- method="dialog" fora de um dialog não vai a lugar nenhum: a página nunca recarrega, nem se o app.js falhar. -->
     <form id="anotar" method="dialog">
       <h2>Anotar</h2>
@@ -84,9 +84,13 @@
       <label for="comentario">Seu comentário</label>
       <div class="campo"><input id="comentario" maxlength="2000" autocomplete="off" enterkeyhint="send" placeholder="Escreva aqui"><button class="principal">Enviar</button></div>
     </form>
-    <h2>Quem está falando</h2>
-    <p id="sem-vozes" class="suave">As vozes aparecem aqui conforme cada pessoa fala.</p>
-    <div id="vozes"></div>
+    <button id="abrir-pessoas" aria-expanded="false" aria-controls="pessoas">Quem está falando</button>
+    <section id="pessoas" aria-label="Quem está falando">
+      <h2>Quem está falando</h2>
+      <p id="sem-vozes" class="suave">As vozes aparecem aqui conforme cada pessoa fala.</p>
+      <div id="vozes"></div>
+    </section>
+    </div>
     <div id="bloco-anotacoes" hidden>
       <h2>Anotações desta reunião</h2>
       <label id="filtro"><input id="so-minhas" type="checkbox"> Ver só as minhas</label>
@@ -94,6 +98,8 @@
     </div>
   </aside>
 </div>
+
+<button id="abrir-teclado" hidden>Toque aqui para comentar</button>
 
 <dialog id="dialogo">
   <form method="dialog">

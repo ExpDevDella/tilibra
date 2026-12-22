@@ -64,7 +64,10 @@ nav { background: var(--painel); border-right: 1px solid var(--linha); padding: 
 #recentes a:hover { color: var(--roxo-claro); }
 #recentes small { display: block; color: var(--suave); font-size: 13px; }
 .faixa { background: #3a3350; border-color: transparent; justify-content: flex-start; text-align: left; }
-.voltar { display: none; }
+.voltar, #abrir-pessoas, #abrir-teclado { display: none; }
+#pe { display: contents; }
+#pessoas { display: flex; flex-direction: column; gap: 14px; margin-top: 12px; }
+.disse { padding-left: 62px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #nota header { position: sticky; top: 0; z-index: 1; background: var(--fundo); padding: 12px 0; margin: -12px 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; }
 .titulo { flex: 1 1 260px; min-width: 0; }
 #titulo { font-size: 28px; line-height: 1.2; font-weight: 600; background: transparent; border-color: transparent; padding: 0 8px; margin-left: -9px; text-overflow: ellipsis; }
@@ -73,7 +76,6 @@ output { font-size: 24px; }
 #estado { font-size: 14px; }
 #estado::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border-radius: 50%; background: #a3a3a3; }
 .gravando #estado::before { background: #f87171; }
-#ritmo:empty { display: none; }
 #falas { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 10px; }
 #falas .fala { background: var(--card); border: 1px solid var(--linha); border-radius: 8px; padding: 12px 16px; display: grid; grid-template-columns: 76px minmax(0, 1fr) auto; gap: 0 14px; align-items: start; }
 #falas .alvo .fala { border-color: var(--roxo); }
@@ -108,7 +110,7 @@ label[for="comentario"] { font-size: 14px; font-weight: 500; margin-bottom: -8px
 #anotacoes small { display: block; color: #cfc4fb; font-size: 12px; font-weight: 600; }
 #lado { position: sticky; top: 0; height: 100vh; overflow-y: auto; background: var(--painel); border-left: 1px solid var(--linha); padding: 24px 20px; display: flex; flex-direction: column; gap: 14px; }
 #vozes { display: flex; flex-direction: column; gap: 12px; }
-#vozes label { display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--cor); }
+#vozes label { font-size: 14px; display: grid; grid-template-columns: 52px minmax(0, 1fr); align-items: center; gap: 10px; font-size: 14px; font-weight: 600; color: var(--cor); }
 .juntas { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-left: 62px; }
 .juntas button { font-size: 13px; padding: 0 4px; }
 #vozes input:read-only { border-color: transparent; }
@@ -138,16 +140,50 @@ dialog form { display: flex; flex-direction: column; gap: 14px; }
   #sistema > main { padding: 16px 16px 32px; }
   #lado { position: static; height: auto; border-left: 0; border-top: 1px solid var(--linha); }
   #nota header { position: static; }
-  /* O campo de comentário fica sempre à vista, acima do teclado. */
+  #nota .voltar { flex: 1 0 100%; margin-bottom: -16px; }
+  /* O campo de comentário fica sempre à vista, com o botão das pessoas flutuando sobre as falas. */
   [data-tela="nota"] #sistema { padding-bottom: 130px; }
-  #anotar { position: fixed; inset: auto 0 0; z-index: 2; background: var(--painel); border-top: 1px solid var(--borda); padding: 10px 16px 12px; gap: 8px; }
+  #pe { display: block; position: fixed; inset: auto 0 0; z-index: 2; background: var(--painel); border-top: 1px solid var(--borda); padding: 10px 16px 12px; }
+  #anotar { gap: 8px; }
   #anotar h2 { display: none; }
   #anotar label { position: absolute; clip-path: inset(50%); }
   #alvo { border: 0; border-left: 3px solid var(--roxo); border-radius: 0; padding: 0 0 0 10px; }
   #texto-alvo { -webkit-line-clamp: 1; }
-  .nota { scroll-margin-bottom: 140px; }
-  #falas .fala { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
-  #falas .fala > :nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
-  .hora small { display: inline; margin-left: 10px; }
-  select.quem { min-height: 44px; }
+  .nota { scroll-margin-bottom: 200px; }
+  #abrir-pessoas { display: inline-flex; position: absolute; right: 12px; bottom: calc(100% + 10px); z-index: 1; background: #3a3350; border-color: var(--roxo); border-radius: 22px; font-size: 14px; box-shadow: 0 2px 10px rgb(0 0 0 / .5); }
+  #pessoas { display: none; }
+  .pessoas-abertas #pessoas { display: flex; position: absolute; left: 12px; right: 12px; bottom: calc(100% + 64px); max-height: 50vh; overflow-y: auto; margin: 0; background: var(--painel); border: 1px solid var(--roxo); border-radius: 12px; padding: 14px; box-shadow: 0 4px 20px rgb(0 0 0 / .6); }
+  /* Hora, pessoa e Comentar na mesma linha; o texto embaixo, com a largura toda. */
+  #falas .fala { grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 12px 10px; }
+  #falas .fala > :nth-child(2) { display: contents; }
+  #falas .fala p { grid-area: 2 / 1 / 3 / 4; }
+  .hora small { display: none; }
+  .quem { justify-self: start; max-width: 100%; }
+  select.quem { min-height: 40px; margin: 0; }
+  .comentar { min-height: 40px; margin: 0 -8px 0 0; }
 }
+
+/* celular durante a reunião: um bloco acima do teclado, em que só as falas rolam (ver encaixar em app.js) */
+.encaixado { overflow: hidden; }
+.encaixado #sistema { position: fixed; inset: var(--topo) 0 auto; height: var(--altura); display: flex !important; flex-direction: column; min-height: 0; padding: 0 !important; background: var(--fundo); }
+.encaixado #sistema > main { flex: 1; min-height: 0; padding: 8px 10px 0; gap: 8px; }
+.encaixado #nota { flex: 1; min-height: 0; gap: 8px; }
+.encaixado .titulo, .encaixado #presentes, .encaixado #bloco-anotacoes { display: none; }
+.encaixado #preparo { order: -1; flex: none; padding: 8px 12px; gap: 6px; border-radius: 8px; font-size: 13px; line-height: 1.35; }
+.encaixado #barra { height: 8px; }
+.encaixado #nota header { flex: none; padding: 0; margin: 0; flex-wrap: nowrap; gap: 6px; }
+.encaixado #nota .voltar { flex: none; margin: 0; width: 28px; font-size: 26px; text-decoration: none; }
+.encaixado .voltar::before { content: "‹"; }
+.encaixado .voltar span { display: none; }
+.encaixado header .linha { flex: 1; flex-wrap: nowrap; gap: 6px; }
+.encaixado #estado { font-size: 0; }
+.encaixado #tempo { font-size: 15px; margin-right: auto; }
+.encaixado header button { font-size: 13px; padding: 0 8px; }
+.encaixado #falas { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; gap: 8px; padding-bottom: 56px; }
+.encaixado #texto-alvo { display: none; }
+.encaixado #vazio { padding: 16px; font-size: 14px; }
+.encaixado .nota { scroll-margin: 8px 0 64px; }
+.encaixado #lado { flex: none; overflow: visible; padding: 0; border: 0; }
+.encaixado #pe { position: relative; padding: 8px 10px; }
+.encaixado.pessoas-abertas #pessoas { max-height: calc(var(--altura) - 190px); }
+.encaixado #abrir-teclado { display: flex; position: fixed; inset: calc(var(--topo) + var(--altura)) 0 0; border: 0; border-top: 1px solid var(--linha); border-radius: 0; color: var(--suave); font-weight: 400; }
