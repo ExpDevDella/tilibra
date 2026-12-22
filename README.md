@@ -11,7 +11,7 @@ Prontas: voz, login com pastas e notas, comentários presos a cada fala e reuni�
 1. Entre com a conta Google @exp.rec.br, no Chrome do computador.
 2. Crie uma pasta para o evento e clique em **Nova anotação**. A gravação começa na hora; no primeiro uso, o navegador baixa cerca de 700 MB antes de mostrar o texto.
 3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome (vozes com o mesmo nome viram uma pessoa só) e clique no título para renomear.
-4. Para comentar, escreva no painel **Anotar** e aperte Enter. O comentário vai para a última fala, ou para a que você escolher em **Comentar**.
+4. Para comentar, escreva no painel **Anotar** e aperte Enter ou **Enviar**. O comentário vai para a última fala, ou para a que você escolher em **Comentar**.
 5. Em **Convidar**, mande o link por QR code, WhatsApp ou copiando. Quem abre acompanha as falas ao vivo e comenta no próprio computador. Com **Só quem tem o link**, a reunião não aparece para o resto da equipe.
 
 ## Desenvolver

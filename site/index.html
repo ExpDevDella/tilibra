@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
 <title>Tilibra</title>
 <link rel="icon" href="data:,">
@@ -77,10 +77,12 @@
   </main>
 
   <aside id="lado" hidden>
-    <h2>Anotar</h2>
-    <div id="alvo"><span id="rotulo-alvo"></span><p id="texto-alvo"></p></div>
-    <label for="comentario">Seu comentário</label>
-    <input id="comentario" maxlength="2000" autocomplete="off" placeholder="Escreva e aperte Enter">
+    <form id="anotar">
+      <h2>Anotar</h2>
+      <div id="alvo"><span id="rotulo-alvo"></span><p id="texto-alvo"></p></div>
+      <label for="comentario">Seu comentário</label>
+      <div class="campo"><input id="comentario" maxlength="2000" autocomplete="off" enterkeyhint="send" placeholder="Escreva aqui"><button class="principal">Enviar</button></div>
+    </form>
     <h2>Quem está falando</h2>
     <p id="sem-vozes" class="suave">As vozes aparecem aqui conforme cada pessoa fala.</p>
     <div id="vozes"></div>

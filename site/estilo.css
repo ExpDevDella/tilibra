@@ -90,6 +90,10 @@ select.quem:hover, select.quem:focus { border-color: var(--borda); }
 option { color: var(--texto); background: var(--painel); }
 
 /* lado: anotar e vozes */
+#anotar { display: flex; flex-direction: column; gap: 14px; }
+.campo { display: flex; gap: 8px; }
+.campo input { flex: 1; min-width: 0; }
+.campo button { flex: none; padding: 0 12px; }
 #alvo { border: 1px solid var(--roxo); border-radius: 8px; padding: 12px; font-size: 14px; }
 #alvo span { color: #cfc4fb; font-size: 13px; }
 #texto-alvo { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; overflow: hidden; }
@@ -133,6 +137,14 @@ dialog form { display: flex; flex-direction: column; gap: 14px; }
   #sistema > main { padding: 16px 16px 32px; }
   #lado { position: static; height: auto; border-left: 0; border-top: 1px solid var(--linha); }
   #nota header { position: static; }
+  /* O campo de comentário fica sempre à vista, acima do teclado. */
+  [data-tela="nota"] #sistema { padding-bottom: 130px; }
+  #anotar { position: fixed; inset: auto 0 0; z-index: 2; background: var(--painel); border-top: 1px solid var(--borda); padding: 10px 16px 12px; gap: 8px; }
+  #anotar h2 { display: none; }
+  #anotar label { position: absolute; clip-path: inset(50%); }
+  #alvo { border: 0; border-left: 3px solid var(--roxo); border-radius: 0; padding: 0 0 0 10px; }
+  #texto-alvo { -webkit-line-clamp: 1; }
+  .nota { scroll-margin-bottom: 140px; }
   #falas .fala { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; }
   #falas .fala > :nth-child(2) { grid-area: 2 / 1 / 3 / 3; }
   .hora small { display: inline; margin-left: 10px; }

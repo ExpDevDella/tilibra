@@ -131,6 +131,15 @@ assert.deepEqual(await p.locator('#anotacoes li').allInnerTexts(), notas);
 await p.setViewportSize({ width: 390, height: 844 });
 await p.screenshot(foto('5-celular'));
 assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'a página passa da largura do celular');
+// No celular o comentário vai pelo botão Enviar, e o card dele aparece acima do campo, que fica fixo embaixo.
+await p.locator('#falas li').nth(2).getByRole('button', { name: 'Comentar' }).click();
+await p.fill('#comentario', 'Pelo celular');
+await p.getByRole('button', { name: 'Enviar', exact: true }).click();
+const nova = p.locator('#falas li').nth(2).locator('.nota');
+await p.waitForFunction(() => { const n = [...document.querySelectorAll('.nota')].find((x) => x.textContent.includes('Pelo celular')).getBoundingClientRect(); return n.top >= 0 && n.bottom <= document.querySelector('#anotar').getBoundingClientRect().top; });
+await p.screenshot(foto('10-comentario-celular'));
+await nova.getByRole('button', { name: 'Apagar' }).click();
+await p.evaluate(() => scrollTo(0, 0));
 await p.click('.voltar');
 await p.waitForSelector('#recentes li');
 await p.screenshot(foto('6-inicio-celular'));
