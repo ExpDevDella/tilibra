@@ -2,13 +2,15 @@
 
 Anotação de reuniões: ouve, transcreve, separa quem falou e marca a hora de cada frase.
 
-Esta é a **etapa 1**, uma página de teste de voz. Tudo roda no navegador: não há servidor de transcrição nem serviço pago, e o áudio não sai do computador.
+A transcrição roda no navegador: não há serviço pago, e o áudio não sai do computador de quem grava nem é guardado. O texto fica no Supabase da EXP e, em `.md`, no repositório privado `tilibra-notas`.
+
+Prontas: etapa 1 (voz) e etapa 2 (login, pastas e notas). Faltam os comentários, a reunião compartilhada ao vivo e o celular.
 
 ## Usar
 
-1. Abra a página no Chrome do computador e clique em **Baixar e preparar**. No primeiro uso são cerca de 700 MB.
-2. Clique em **Começar a gravar** e converse.
-3. Clique em **Encerrar**. A página revisa as vozes; troque "Pessoa 1" pelo nome e baixe o `.md`.
+1. Entre com a conta Google @exp.rec.br, no Chrome do computador.
+2. Crie uma pasta para o evento e clique em **Nova anotação**. A gravação começa na hora; no primeiro uso, o navegador baixa cerca de 700 MB antes de mostrar o texto.
+3. Clique em **Encerrar**. A página revisa as vozes e salva a nota. Troque "Pessoa 1" pelo nome e clique no título para renomear.
 
 ## Desenvolver
 
@@ -16,11 +18,13 @@ Esta é a **etapa 1**, uma página de teste de voz. Tudo roda no navegador: não
 npm install
 npm start        # http://localhost:5600
 npm test
+test/banco/testar.sh   # permissões do banco, num PostgreSQL descartável
+npm run vendor         # depois de mudar site/nota.js ou atualizar bibliotecas
 ```
 
 Para não baixar os modelos grandes da internet, coloque `encoder.int8.onnx`, `decoder.int8.onnx` e `joiner.int8.onnx` em `grande/` (fora do Git).
 
-`ferramentas/navegador.mjs arquivo` e `ferramentas/navegador.mjs microfone` testam a página inteira num Chrome, com a reunião sintética de `test/`. Precisam do Playwright (`PLAYWRIGHT=caminho/index.mjs`).
+`ferramentas/navegador.mjs arquivo` e `ferramentas/navegador.mjs microfone` testam a página inteira num Chrome, com a reunião sintética de `test/` e um login e um banco de mentira. Precisam do Playwright (`PLAYWRIGHT=caminho/index.mjs`).
 
 ## Como funciona
 
@@ -34,6 +38,13 @@ Para não baixar os modelos grandes da internet, coloque `encoder.int8.onnx`, `d
 Os modelos rodam um de cada vez (`umPorVez` em `trabalhador.js`): dois ao mesmo tempo dão erro de memória e perdem falas.
 
 O `sw.js` acrescenta os cabeçalhos que liberam o uso de vários núcleos do processador, porque o GitHub Pages não permite configurá-los.
+
+## Dados
+
+- `supabase/migrations/`: tabelas `tilibra_*`, no mesmo Supabase do Backstage. Quem entra com o Google da EXP lê tudo; só quem gravou muda a reunião. `supabase/desfazer_tilibra_base.sql` remove tudo.
+- `site/fila.js`: o que ainda não chegou ao banco fica guardado no aparelho e é reenviado.
+- `supabase/functions/tilibra-git`: grava o `.md` no Git. Usa o segredo `TILIBRA_GITHUB_TOKEN`, uma chave do GitHub que só acessa `tilibra-notas` (*Contents: Read and write*). A chave fica só no Supabase, nunca neste repositório.
+- No Supabase, em *Authentication > URL Configuration*, o endereço `https://expdevdella.github.io/tilibra/` precisa estar em *Redirect URLs*.
 
 ## Publicação
 

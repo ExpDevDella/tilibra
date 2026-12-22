@@ -1,295 +1,520 @@
-import { cronometro, horaMinuto, paraMarkdown, relogioDe } from './nota.js';
+import * as banco from './banco.js';
+import { Fila } from './fila.js';
+import { Gravador } from './gravador.js';
+import { cronometro, dataDe, horaMinuto, nomeDaVoz, nomeValido, paraMarkdown, relogioDe } from './nota.js';
+import { casarRevisao } from './revisao.js';
 
-const TAXA = 16000;
 const CORES = ['#93c5fd', '#fdba74', '#86efac', '#f9a8d4', '#fde047', '#5eead4', '#fca5a5', '#d8b4fe'];
+const NOME_RUIM = 'Use até 80 letras, sem ponto no começo ou no fim e sem estes sinais: / \\ : * ? " < > | # ^ [ ]';
 const $ = (id) => document.getElementById(id);
-
-let trabalhador;
-let captura = null; // { contexto, fluxo, no }
-let gravando = false;
-let segundos = 0; // áudio gravado até agora
-let marcos = [];
-let falas = [];
-let nomes = {};
-let trava = null;
-
-const nomeDe = (p) => (nomes[p] ?? '').trim() || `Pessoa ${p + 1}`;
 const corDe = (p) => CORES[p % CORES.length];
+function el(tag, props = {}, ...filhos) {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...filhos);
+  return e;
+}
 
-function avisar(texto) {
-  $('aviso').textContent = texto ?? '';
+let eu;
+let fila;
+let eventos = [];
+let reunioes = []; // mais nova primeiro; .falas só existe depois de abrir
+let aberta = null; // reunião na tela
+let ativa = null; // reunião sendo gravada ou terminando de transcrever
+let fase = ''; // da ativa: gravando, pausada, terminando
+let pastaAtual = null;
+let erroGit = '';
+
+const minha = (r) => r.dono === eu.id;
+const pastaDe = (r) => eventos.find((e) => e.id === r.evento_id);
+const achar = (id) => reunioes.find((r) => r.id === id);
+const marcosDe = (r) => (r.marcos.length ? r.marcos : [{ audio: 0, relogio: Date.parse(r.criada_em) }]);
+
+function avisar(texto = '') {
+  $('aviso').textContent = texto;
   $('aviso').hidden = !texto;
 }
 
-function situacao(texto) {
-  $('estado').textContent = texto;
-  document.body.classList.toggle('gravando', gravando);
+// ---------- salvar ----------
+
+function mostrarSalvo(pendentes = fila.pendentes, erro = null) {
+  $('salvo').textContent = erro ? 'Sem conexão com o servidor. Está guardado neste aparelho e será enviado depois.'
+    : pendentes ? 'Salvando…'
+    : erroGit === 'sem_chave' ? 'Salvo. O envio ao Git espera a chave do repositório.'
+    : erroGit ? 'Salvo. O Git não respondeu; tento de novo na próxima mudança.'
+    : aberta?.salva_em ? `Salvo no Git às ${horaMinuto(new Date(aberta.salva_em))}`
+    : aberta ? 'Salvo' : '';
 }
 
-// ---------- falas e vozes na tela ----------
+const guardarFala = (r, f) => fila.por('tilibra_falas', { id: f.id, reuniao_id: r.id, inicio: f.inicio, texto: f.texto, pessoa: f.pessoa, corrigida: !!f.corrigida });
+const guardarReuniao = (r, ...campos) => fila.por('tilibra_reunioes', { id: r.id, ...Object.fromEntries(campos.map((c) => [c, r[c]])) });
+
+async function mandarAoGit(r) {
+  if (!(await fila.esvaziar())) return;
+  const resposta = await banco.salvarNoGit(r.id);
+  erroGit = resposta.erro ?? '';
+  if (!resposta.erro) Object.assign(r, resposta);
+  mostrarSalvo();
+}
+
+const relogiosGit = new Map();
+/** Depois de uma mudança, espera a pessoa terminar de mexer e manda o .md uma vez só. */
+function gitDepois(r, espera = 4000) {
+  clearTimeout(relogiosGit.get(r.id));
+  relogiosGit.set(r.id, setTimeout(() => { relogiosGit.delete(r.id); mandarAoGit(r); }, espera));
+}
+setInterval(() => { if (ativa?.mudou) { ativa.mudou = false; mandarAoGit(ativa); } }, 5 * 60 * 1000);
+
+// ---------- pastas e início ----------
+
+function mostrarPastas() {
+  $('pastas').replaceChildren(...eventos.map((e) => {
+    const notas = reunioes.filter((r) => r.evento_id === e.id).reverse();
+    return el('section', {},
+      el('div', { className: 'pasta' }, el('h2', { textContent: e.nome }), el('button', { className: 'texto mais', textContent: '+', ariaLabel: `Nova anotação em ${e.nome}`, onclick: () => novaAnotacao(e.id) })),
+      ...notas.map((r) => {
+        const a = el('a', { href: `#${r.id}`, textContent: r.nome });
+        if (r === aberta) a.ariaCurrent = 'page';
+        if (r === ativa) a.classList.add('ativa');
+        return a;
+      }));
+  }));
+}
+
+function mostrarInicio() {
+  $('sem-reunioes').hidden = reunioes.length > 0;
+  $('recentes').replaceChildren(...reunioes.slice(0, 15).map((r) => {
+    const d = new Date(marcosDe(r)[0].relogio);
+    const [, mes, dia] = dataDe(d).split('-');
+    return el('li', {}, el('a', { href: `#${r.id}` },
+      el('span', {}, r.nome, el('small', { textContent: `${pastaDe(r)?.nome ?? ''}, por ${r.dono_nome}` })),
+      el('span', { className: 'suave', textContent: `${dia}/${mes}, ${horaMinuto(d)}` })));
+  }));
+}
+
+async function atualizarListas() {
+  const [es, rs] = await Promise.all([banco.listarEventos(), banco.listarReunioes()]);
+  eventos = es.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+  reunioes = rs.map((nova) => {
+    const atual = achar(nova.id);
+    if (!atual) return nova;
+    // O que está na tela ou esperando envio é mais novo que o banco.
+    return atual === ativa || (minha(atual) && fila.pendentes) ? atual : Object.assign(atual, nova);
+  });
+  if (ativa && !reunioes.includes(ativa)) reunioes.unshift(ativa);
+}
+
+// ---------- nota ----------
 
 function preencherPessoas(select, fala) {
-  const n = Math.max(...falas.map((f) => f.pessoa)) + 1;
-  select.replaceChildren(...Array.from({ length: n }, (_, p) => new Option(nomeDe(p), p, false, p === fala.pessoa)), new Option('Outra pessoa', n));
+  const total = Math.max(...aberta.falas.map((f) => f.pessoa)) + 1;
+  select.replaceChildren(...Array.from({ length: total }, (_, p) => new Option(nomeDaVoz(aberta.nomes, p), p, false, p === fala.pessoa)), ...(total < 100 ? [new Option('Outra pessoa', total)] : []));
   select.style.setProperty('--cor', corDe(fala.pessoa));
 }
 
-function mostrarFala(fala) {
-  const li = document.createElement('li');
-  const hora = document.createElement('div');
-  hora.className = 'hora';
-  const tempo = document.createElement('small');
-  tempo.textContent = cronometro(fala.inicio);
-  hora.append(horaMinuto(relogioDe(marcos, fala.inicio)), tempo);
-  const corpo = document.createElement('div');
-  const quem = document.createElement('select');
-  quem.ariaLabel = 'Quem disse esta fala';
-  quem.addEventListener('change', () => {
-    fala.pessoa = Number(quem.value);
-    fala.corrigida = true;
-    atualizarPessoas();
-  });
-  const texto = document.createElement('p');
-  texto.textContent = fala.texto;
-  corpo.append(quem, texto);
-  li.append(hora, corpo);
-  fala.select = quem;
-  const noFim = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
-  $('falas').append(li);
-  $('vazio').hidden = true;
-  if (noFim) window.scrollTo(0, document.body.scrollHeight);
+function cardDaFala(f) {
+  const r = aberta;
+  let quem;
+  if (minha(r)) {
+    quem = el('select', { ariaLabel: 'Quem disse esta fala', className: 'quem', onchange: () => {
+      f.pessoa = Number(quem.value);
+      f.corrigida = true;
+      guardarFala(r, f);
+      mostrarPessoas();
+      if (r !== ativa) gitDepois(r);
+    } });
+  } else quem = el('div', { className: 'quem' });
+  f.quem = quem;
+  return el('li', {},
+    el('div', { className: 'hora' }, horaMinuto(relogioDe(marcosDe(r), f.inicio)), el('small', { textContent: cronometro(f.inicio) })),
+    el('div', {}, quem, el('p', { textContent: f.texto })));
 }
 
-function atualizarPessoas() {
-  for (const f of falas) preencherPessoas(f.select, f);
-  const presentes = [...new Set(falas.map((f) => f.pessoa))].sort((a, b) => a - b);
+function mostrarPessoas() {
+  const r = aberta;
+  for (const f of r.falas) {
+    if (f.quem.tagName === 'SELECT') preencherPessoas(f.quem, f);
+    else {
+      f.quem.textContent = nomeDaVoz(r.nomes, f.pessoa);
+      f.quem.style.setProperty('--cor', corDe(f.pessoa));
+    }
+  }
+  const presentes = [...new Set(r.falas.map((f) => f.pessoa))].sort((a, b) => a - b);
   $('sem-vozes').hidden = presentes.length > 0;
   const linhas = new Map([...$('vozes').children].map((l) => [Number(l.dataset.pessoa), l]));
   for (const [p, l] of linhas) if (!presentes.includes(p)) l.remove();
   for (const p of presentes) {
     if (linhas.has(p)) continue;
-    const l = document.createElement('label');
+    const campo = el('input', { placeholder: `Pessoa ${p + 1}`, value: r.nomes[p] ?? '', maxLength: 60, readOnly: !minha(r), oninput: () => {
+      r.nomes = { ...r.nomes, [p]: campo.value };
+      guardarReuniao(r, 'nomes');
+      for (const f of r.falas) preencherPessoas(f.quem, f);
+      if (r !== ativa) gitDepois(r);
+    } });
+    const l = el('label', {}, `Voz ${p + 1}`, campo);
     l.dataset.pessoa = p;
     l.style.setProperty('--cor', corDe(p));
-    const campo = document.createElement('input');
-    campo.placeholder = `Pessoa ${p + 1}`;
-    campo.value = nomes[p] ?? '';
-    campo.addEventListener('input', () => {
-      nomes[p] = campo.value;
-      for (const f of falas) preencherPessoas(f.select, f);
-    });
-    l.append(`Voz ${p + 1}`, campo);
-    const depois = [...$('vozes').children].find((x) => Number(x.dataset.pessoa) > p);
-    $('vozes').insertBefore(l, depois ?? null);
+    $('vozes').insertBefore(l, [...$('vozes').children].find((x) => Number(x.dataset.pessoa) > p) ?? null);
   }
 }
 
-/** A revisão pode renumerar as vozes: leva junto os nomes que a pessoa já deu. */
-function aplicarRevisao(pessoas) {
-  const votos = {};
-  falas.forEach((f, i) => {
-    if (f.corrigida) return;
-    const chave = `${pessoas[i]}>${f.pessoa}`;
-    votos[chave] = (votos[chave] ?? 0) + 1;
-  });
-  const destino = {}; // número da revisão -> número que já estava na tela
-  const usados = new Set();
-  for (const [chave] of Object.entries(votos).sort((a, b) => b[1] - a[1])) {
-    const [nova, antiga] = chave.split('>').map(Number);
-    if (nova in destino || usados.has(antiga)) continue;
-    destino[nova] = antiga;
-    usados.add(antiga);
+function mostrarEstado() {
+  const r = aberta;
+  $('voltar-gravacao').hidden = !ativa || ativa === r;
+  $('voltar-gravacao').textContent = ativa ? `${fase === 'terminando' ? 'Terminando de transcrever' : 'Gravando'}: ${ativa.nome}. Voltar para ela` : '';
+  document.body.classList.toggle('gravando', !!ativa && fase === 'gravando' && ativa === r);
+  if (!r) return;
+  const aoVivo = r === ativa;
+  const interrompida = !aoVivo && minha(r) && r.estado === 'gravando';
+  $('estado').textContent = aoVivo ? { gravando: 'Gravando', pausada: 'Pausada', terminando: 'Terminando de transcrever…' }[fase]
+    : interrompida ? 'Interrompida' : r.estado === 'gravando' ? 'Em gravação' : 'Encerrada';
+  $('pausar').hidden = !aoVivo || fase === 'terminando';
+  $('pausar').textContent = fase === 'pausada' ? 'Retomar' : 'Pausar';
+  $('encerrar').hidden = !(interrompida || (aoVivo && fase !== 'terminando'));
+  $('baixar').hidden = aoVivo || !r.falas?.length;
+  $('tempo').textContent = cronometro(r.duracao);
+  $('ritmo').hidden = !aoVivo;
+  $('preparo').hidden = !aoVivo || gravador.pronto;
+  $('vazio').hidden = !r.falas || r.falas.length > 0;
+  $('vazio').textContent = aoVivo ? 'O cronômetro começou. A primeira fala aparece aqui alguns segundos depois de dita.' : 'Esta reunião não tem falas.';
+}
+
+async function abrir(r) {
+  aberta = r;
+  document.body.dataset.tela = r ? 'nota' : 'inicio';
+  $('inicio').hidden = !!r;
+  $('nota').hidden = $('lado').hidden = !r;
+  document.title = r ? `${r.nome} · Tilibra` : 'Tilibra';
+  mostrarPastas();
+  mostrarSalvo();
+  if (!r) {
+    mostrarInicio();
+    mostrarEstado();
+    return;
   }
-  let livre = Math.max(-1, ...falas.map((f) => f.pessoa)) + 1;
-  falas.forEach((f, i) => {
-    if (f.corrigida) return;
-    if (!(pessoas[i] in destino)) destino[pessoas[i]] = livre++;
-    f.pessoa = destino[pessoas[i]];
-  });
-  atualizarPessoas();
-}
-
-// ---------- motor de voz ----------
-
-function receber({ data }) {
-  if (data.tipo === 'progresso') {
-    $('barra').value = data.fracao;
-    $('porcento').textContent = data.fracao < 0.999 ? `${Math.floor(data.fracao * 100)}% pronto` : 'Quase lá, ligando os modelos…';
-  } else if (data.tipo === 'pronto') {
-    $('preparo').hidden = true;
-    $('controles').hidden = false;
-    $('ritmo').textContent = 'Tudo pronto. O áudio fica só neste computador.';
-    document.body.dataset.threads = data.threads;
-  } else if (data.tipo === 'fala') {
-    falas.push(data.fala);
-    mostrarFala(data.fala);
-    atualizarPessoas();
-  } else if (data.tipo === 'ritmo') {
-    const folga = data.audio / data.segundos;
-    $('ritmo').textContent = `Transcrevendo ${folga.toFixed(1).replace('.', ',')} vezes mais rápido que a fala.` + (data.espera > 1 ? ` ${data.espera} trechos na fila.` : '');
-    if (folga < 1) $('ritmo').textContent = `Este computador está mais lento que a fala. ${data.espera} trechos na fila; nada se perde, mas o texto atrasa.`;
-  } else if (data.tipo === 'revisao') {
-    aplicarRevisao(data.pessoas);
-    situacao('Encerrada');
-    $('ritmo').textContent = falas.length ? 'Revisão das vozes concluída.' : 'Não ouvi nenhuma fala nesta gravação.';
-    $('baixar').hidden = !falas.length;
-    $('gravar').hidden = false;
-    $('gravar').textContent = 'Nova gravação';
-    $('rotulo-arquivo').hidden = false;
-  } else if (data.tipo === 'erro') {
-    avisar(`Algo deu errado: ${data.mensagem}`);
-    $('preparar').disabled = false;
-    $('andamento').hidden = true;
-  }
-}
-
-function criarTrabalhador() {
-  trabalhador?.terminate();
-  trabalhador = new Worker(new URL('./motor/trabalhador.js', import.meta.url), { type: 'module' });
-  trabalhador.onmessage = receber;
-  trabalhador.onerror = (e) => receber({ data: { tipo: 'erro', mensagem: e.message || 'o motor de voz não abriu' } });
-}
-
-function mandar(amostras) {
-  segundos += amostras.length / TAXA;
-  $('tempo').textContent = cronometro(segundos);
-  trabalhador.postMessage({ tipo: 'audio', amostras }, [amostras.buffer]);
-}
-
-$('preparar').addEventListener('click', () => {
-  avisar();
-  $('preparar').disabled = true;
-  $('andamento').hidden = false;
-  $('barra').value = 0;
-  $('porcento').textContent = 'Começando…';
-  navigator.storage?.persist?.();
-  criarTrabalhador();
-  trabalhador.postMessage({ tipo: 'carregar' });
-});
-
-// ---------- gravação ----------
-
-function novaReuniao() {
-  falas = [];
-  nomes = {};
-  marcos = [];
-  segundos = 0;
-  avisar();
+  pastaAtual = r.evento_id;
+  $('pasta-da-nota').textContent = pastaDe(r)?.nome ?? '';
+  $('titulo').value = r.nome;
+  $('titulo').readOnly = !minha(r);
+  $('quem-gravou').textContent = minha(r) ? '' : `Gravada por ${r.dono_nome}`;
   $('falas').replaceChildren();
   $('vozes').replaceChildren();
-  $('vazio').hidden = false;
-  $('sem-vozes').hidden = false;
-  $('reuniao').hidden = false;
-  $('baixar').hidden = true;
-  $('gravar').hidden = true;
-  $('rotulo-arquivo').hidden = true;
-  $('tempo').textContent = cronometro(0);
-  $('ritmo').textContent = '';
-  trabalhador.postMessage({ tipo: 'comecar' });
+  $('sem-vozes').hidden = true;
+  mostrarEstado();
+  if (!r.falas || (r !== ativa && !fila.pendentes)) {
+    try {
+      r.falas = await banco.listarFalas(r.id);
+    } catch {
+      if (!r.falas) {
+        if (aberta === r) avisar('Não consegui abrir esta reunião. Confira a internet e clique nela de novo.');
+        return;
+      }
+    }
+    if (aberta !== r) return;
+  }
+  $('falas').replaceChildren(...r.falas.map(cardDaFala));
+  mostrarPessoas();
+  mostrarEstado();
 }
 
-async function abrirMicrofone() {
-  const fluxo = await navigator.mediaDevices.getUserMedia({
-    // Os filtros do navegador são feitos para chamada e apagam quem fala longe do microfone.
-    audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true },
-  });
-  const contexto = new AudioContext({ sampleRate: TAXA });
-  await contexto.audioWorklet.addModule(new URL('./motor/microfone.js', import.meta.url));
-  const no = new AudioWorkletNode(contexto, 'microfone', { numberOfOutputs: 0, channelCount: 1, channelCountMode: 'explicit' });
-  no.port.onmessage = ({ data }) => { if (gravando) mandar(data); };
-  contexto.createMediaStreamSource(fluxo).connect(no);
-  fluxo.getAudioTracks()[0].addEventListener('ended', () => {
-    if (!captura) return;
-    avisar('O microfone foi desconectado. A gravação foi encerrada e o que já foi dito está salvo na tela.');
-    encerrar();
-  });
-  return { contexto, fluxo };
-}
-
-async function manterTelaLigada() {
-  trava = await navigator.wakeLock?.request('screen').catch(() => null);
-}
-document.addEventListener('visibilitychange', () => { if (gravando && document.visibilityState === 'visible') manterTelaLigada(); });
-
-$('gravar').addEventListener('click', async () => {
-  $('gravar').disabled = true;
+function seguirEndereco() {
   avisar();
-  try {
-    captura = await abrirMicrofone();
-  } catch (e) {
-    avisar(e.name === 'NotAllowedError' ? 'O navegador bloqueou o microfone. Libere no cadeado ao lado do endereço e tente de novo.' : `Não consegui abrir o microfone: ${e.message}`);
-    return;
-  } finally {
-    $('gravar').disabled = false;
-  }
-  novaReuniao();
-  marcos.push({ audio: 0, relogio: Date.now() });
-  gravando = true;
-  $('pausar').hidden = $('encerrar').hidden = false;
-  $('pausar').textContent = 'Pausar';
-  situacao('Gravando');
-  manterTelaLigada();
-});
-
-$('pausar').addEventListener('click', () => {
-  gravando = !gravando;
-  if (gravando) marcos.push({ audio: segundos, relogio: Date.now() });
-  else trabalhador.postMessage({ tipo: 'pausar' });
-  $('pausar').textContent = gravando ? 'Pausar' : 'Retomar';
-  situacao(gravando ? 'Gravando' : 'Pausada');
-});
-
-function encerrar() {
-  gravando = false;
-  $('pausar').hidden = $('encerrar').hidden = true;
-  situacao('Terminando de transcrever…');
-  const c = captura;
-  captura = null;
-  c?.fluxo.getTracks().forEach((t) => t.stop());
-  c?.contexto.close();
-  trava?.release();
-  trava = null;
-  trabalhador.postMessage({ tipo: 'encerrar' });
+  const r = achar(location.hash.slice(1));
+  if (location.hash.length > 1 && !r) avisar('Não encontrei essa reunião.');
+  abrir(r ?? null);
 }
-$('encerrar').addEventListener('click', encerrar);
+window.addEventListener('hashchange', seguirEndereco);
+const irPara = (r) => { if (location.hash === `#${r.id}`) abrir(r); else location.hash = r.id; };
 
-$('arquivo').addEventListener('change', async () => {
-  const [arquivo] = $('arquivo').files;
-  $('arquivo').value = '';
-  if (!arquivo) return;
-  let som;
+$('titulo').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('titulo').blur(); });
+$('titulo').addEventListener('change', async () => {
+  const r = aberta;
+  const nome = $('titulo').value.trim();
+  if (nome === r.nome) { $('titulo').value = nome; return; }
   try {
-    som = await new OfflineAudioContext(1, 1, TAXA).decodeAudioData(await arquivo.arrayBuffer());
-  } catch {
-    avisar('Não consegui abrir esse arquivo. Tente um MP3, M4A ou WAV.');
+    if (!nomeValido(nome)) throw new Error(NOME_RUIM);
+    await banco.renomearReuniao(r.id, nome);
+  } catch (e) {
+    avisar(banco.repetido(e) ? `Já existe uma reunião chamada ${nome} nesta pasta.` : e.message === NOME_RUIM ? NOME_RUIM : 'Não consegui trocar o nome. Confira a internet e tente de novo.');
+    if (aberta === r) $('titulo').value = r.nome;
     return;
   }
-  const mono = new Float32Array(som.length);
-  for (let c = 0; c < som.numberOfChannels; c++) som.getChannelData(c).forEach((x, i) => { mono[i] += x / som.numberOfChannels; });
-  novaReuniao();
-  marcos.push({ audio: 0, relogio: Date.now() });
-  for (let i = 0; i < mono.length; i += TAXA) mandar(mono.slice(i, i + TAXA));
-  encerrar();
+  avisar();
+  r.nome = nome;
+  if (aberta === r) { $('titulo').value = nome; document.title = `${nome} · Tilibra`; }
+  mostrarPastas();
+  mostrarEstado();
+  gitDepois(r);
 });
 
 $('baixar').addEventListener('click', () => {
-  const md = paraMarkdown({ evento: 'Teste', reuniao: 'Teste de voz', falas, marcos, nomeDe });
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
-  a.download = 'Teste de voz.md';
+  const r = aberta;
+  const md = paraMarkdown({ evento: pastaDe(r).nome, reuniao: r.nome, falas: r.falas, marcos: marcosDe(r), nomes: r.nomes });
+  const a = el('a', { href: URL.createObjectURL(new Blob([md], { type: 'text/markdown' })), download: `${r.nome}.md` });
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 });
 
-window.addEventListener('beforeunload', (e) => { if (captura) e.preventDefault(); });
+// ---------- nova pasta ----------
 
-// ---------- vários núcleos (ver sw.js) ----------
+/** Abre a janela e devolve a pasta criada, ou null se a pessoa desistir. */
+function pedirPasta() {
+  $('nome-pasta').value = '';
+  $('erro-pasta').hidden = true;
+  $('dialogo').returnValue = '';
+  $('dialogo').showModal();
+  return new Promise((ok) => { $('dialogo').onclose = () => ok(eventos.find((e) => e.id === $('dialogo').returnValue) ?? null); });
+}
+$('cancelar-pasta').addEventListener('click', () => $('dialogo').close(''));
+$('dialogo').querySelector('form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  const nome = $('nome-pasta').value.trim();
+  $('criar-pasta').disabled = true;
+  try {
+    if (!nomeValido(nome)) throw new Error(NOME_RUIM);
+    const e = await banco.criarEvento(nome);
+    eventos.push(e);
+    eventos.sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR', { numeric: true }));
+    pastaAtual = e.id;
+    mostrarPastas();
+    $('dialogo').close(e.id);
+  } catch (e) {
+    $('erro-pasta').textContent = banco.repetido(e) ? 'Já existe uma pasta com esse nome.' : e.message === NOME_RUIM ? NOME_RUIM : 'Não consegui criar a pasta. Confira a internet e tente de novo.';
+    $('erro-pasta').hidden = false;
+  } finally {
+    $('criar-pasta').disabled = false;
+  }
+});
+$('nova-pasta').addEventListener('click', pedirPasta);
 
-if (!self.crossOriginIsolated && 'serviceWorker' in navigator && self.isSecureContext) {
-  await navigator.serviceWorker.register('sw.js').catch(() => null);
-  if (!sessionStorage.getItem('tilibra-recarregou')) {
-    sessionStorage.setItem('tilibra-recarregou', '1');
-    await navigator.serviceWorker.ready;
-    location.reload();
+// ---------- gravação ----------
+
+const gravador = new Gravador({
+  preparando(fracao) {
+    $('tentar').hidden = true;
+    $('barra').hidden = false;
+    $('barra').value = fracao;
+    $('texto-preparo').textContent = `${fracao < 0.999 ? `Preparando a transcrição: ${Math.floor(fracao * 100)}%.` : 'Quase lá, ligando a transcrição.'} ${fase === 'gravando' ? 'A conversa já está sendo gravada, e o texto aparece' : 'O texto aparece'} quando terminar. No primeiro uso são cerca de 700 MB.`;
+    mostrarEstado();
+  },
+  pronto: () => mostrarEstado(),
+  semPreparo(mensagem) {
+    $('barra').hidden = true;
+    $('tentar').hidden = false;
+    $('texto-preparo').textContent = `A transcrição não abriu: ${mensagem} O áudio continua guardado nesta página. Não feche; confira a internet e tente de novo.`;
+    mostrarEstado();
+  },
+  fala(dados) {
+    if (!ativa) return;
+    const f = { id: crypto.randomUUID(), corrigida: false, ...dados };
+    const r = ativa;
+    r.falas.push(f);
+    r.mudou = true;
+    guardarFala(r, f);
+    if (aberta !== r) return;
+    const rolagem = document.scrollingElement;
+    const noFim = window.innerHeight + rolagem.scrollTop >= rolagem.scrollHeight - 80;
+    $('falas').append(cardDaFala(f));
+    $('vazio').hidden = true;
+    mostrarPessoas();
+    if (noFim) rolagem.scrollTop = rolagem.scrollHeight;
+  },
+  perdido: (inicio) => avisar(`Não consegui transcrever um trecho perto de ${cronometro(inicio)}. O resto continua normal.`),
+  ritmo({ audio, segundos, espera }) {
+    $('ritmo').textContent = audio < segundos || espera > 3 ? `A transcrição está atrasada, com ${espera} trechos na fila. Nada se perde.` : '';
+  },
+  tempo(segundos) {
+    if (!ativa) return;
+    ativa.duracao = segundos;
+    if (aberta === ativa) $('tempo').textContent = cronometro(segundos);
+  },
+  semMicrofone() {
+    avisar('O microfone foi desconectado. Encerrei a gravação, e o que já foi dito está salvo.');
+    encerrarAtiva();
+  },
+  revisao(pessoas) {
+    if (!ativa) return;
+    const r = ativa;
+    casarRevisao(r.falas, pessoas).forEach((p, i) => {
+      if (r.falas[i].pessoa === p) return;
+      r.falas[i].pessoa = p;
+      guardarFala(r, r.falas[i]);
+    });
+    ativa = null;
+    fase = '';
+    fechar(r);
+    if (aberta === r) mostrarPessoas();
+    mostrarEstado();
+    mostrarPastas();
+  },
+});
+
+function fechar(r) {
+  r.estado = 'encerrada';
+  guardarReuniao(r, 'estado', 'duracao', 'marcos');
+  mandarAoGit(r);
+}
+
+function encerrarAtiva() {
+  fase = 'terminando';
+  gravador.encerrar();
+  mostrarEstado();
+}
+
+/** Cria a reunião com o próximo número livre da pasta. */
+async function criarReuniao({ id, evento_id, marcos }) {
+  const nomes = new Set(reunioes.filter((r) => r.evento_id === evento_id).map((r) => r.nome.toLowerCase()));
+  for (let n = 1; ; n++) {
+    const nome = `Reunião ${n}`;
+    if (nomes.has(nome.toLowerCase())) continue;
+    try {
+      return await banco.criarReuniao({ id, evento_id, nome, marcos });
+    } catch (e) {
+      if (!banco.repetido(e)) throw e; // outra pessoa acabou de usar este nome: tenta o próximo
+    }
   }
 }
+
+let abrindo = false;
+async function comecar(evento_id, arquivo = null) {
+  if (abrindo) return;
+  if (ativa) {
+    avisar(fase === 'terminando' ? 'Ainda estou terminando de transcrever a reunião anterior. Espere só um pouco.' : 'Já existe uma gravação em andamento. Encerre ela antes de começar outra.');
+    return;
+  }
+  abrindo = true;
+  avisar();
+  try {
+    evento_id ??= pastaAtual ?? reunioes[0]?.evento_id ?? eventos[0]?.id ?? (await pedirPasta())?.id;
+    if (!evento_id) return;
+    let transcrever;
+    if (arquivo) {
+      try {
+        transcrever = await gravador.comArquivo(arquivo);
+      } catch {
+        avisar('Não consegui abrir esse arquivo. Tente um MP3, M4A ou WAV.');
+        return;
+      }
+    }
+    // O microfone vem antes da nota: assim nada do começo se perde e, se ele falhar, não sobra nota vazia.
+    const r = { id: crypto.randomUUID(), evento_id, dono: eu.id, nomes: {}, duracao: 0, marcos: [], falas: [] };
+    ativa = r;
+    fase = arquivo ? 'terminando' : 'gravando';
+    if (!arquivo) {
+      try {
+        await gravador.comMicrofone();
+      } catch (e) {
+        ativa = null;
+        gravador.cancelar();
+        avisar(e.name === 'NotAllowedError' ? 'O navegador bloqueou o microfone. Libere no cadeado ao lado do endereço e tente de novo.' : `Não consegui abrir o microfone: ${e.message}`);
+        return;
+      }
+    }
+    r.marcos = [{ audio: 0, relogio: Date.now() }];
+    try {
+      const { nomes, duracao, marcos, ...linha } = await criarReuniao(r);
+      Object.assign(r, linha);
+    } catch {
+      ativa = null;
+      gravador.cancelar();
+      avisar('Não consegui criar a reunião. Confira a internet e tente de novo.');
+      return;
+    }
+    transcrever?.();
+    reunioes.unshift(r);
+    irPara(r);
+  } finally {
+    abrindo = false;
+  }
+}
+const novaAnotacao = (evento_id) => comecar(evento_id);
+$('nova').addEventListener('click', () => comecar());
+$('arquivo').addEventListener('change', () => {
+  const [arquivo] = $('arquivo').files;
+  $('arquivo').value = '';
+  if (arquivo) comecar(undefined, arquivo);
+});
+$('tentar').addEventListener('click', () => gravador.preparar());
+$('voltar-gravacao').addEventListener('click', () => irPara(ativa));
+$('pausar').addEventListener('click', () => {
+  if (fase === 'gravando') {
+    gravador.pausar();
+    fase = 'pausada';
+  } else {
+    ativa.marcos.push({ audio: gravador.segundos, relogio: Date.now() });
+    guardarReuniao(ativa, 'marcos');
+    gravador.retomar();
+    fase = 'gravando';
+  }
+  mostrarEstado();
+});
+$('encerrar').addEventListener('click', () => {
+  if (aberta === ativa) { encerrarAtiva(); return; }
+  if (aberta.falas?.length) aberta.duracao = Math.max(aberta.duracao, aberta.falas.at(-1).inicio);
+  fechar(aberta);
+  mostrarEstado();
+});
+window.addEventListener('beforeunload', (e) => { if (ativa || fila?.pendentes) e.preventDefault(); });
+
+// ---------- entrar ----------
+
+$('google').addEventListener('click', async () => {
+  sessionStorage.setItem('tilibra-destino', location.hash);
+  try {
+    await banco.entrarComGoogle();
+  } catch {
+    $('aviso-entrar').textContent = 'Não consegui abrir o login do Google. Confira a internet e tente de novo.';
+    $('aviso-entrar').hidden = false;
+  }
+});
+$('sair').addEventListener('click', async () => {
+  if (ativa) { avisar('Encerre a gravação antes de sair.'); return; }
+  await fila.esvaziar();
+  await banco.sair();
+});
+
+async function iniciar() {
+  // Vários núcleos (ver sw.js). Vem antes do login, porque recarrega a página uma vez.
+  if (!self.crossOriginIsolated && 'serviceWorker' in navigator && self.isSecureContext) {
+    await navigator.serviceWorker.register('sw.js').catch(() => null);
+    if (!sessionStorage.getItem('tilibra-recarregou')) {
+      sessionStorage.setItem('tilibra-recarregou', '1');
+      await navigator.serviceWorker.ready;
+      location.reload();
+      return;
+    }
+  }
+  const recusado = new URLSearchParams(location.search).has('error');
+  const { usuario, fora } = await banco.quemSou();
+  if (!usuario) {
+    if (fora || recusado) {
+      $('aviso-entrar').textContent = fora ? 'Essa conta não é da EXP. Entre com uma conta @exp.rec.br.' : 'O login não foi concluído. Tente de novo.';
+      $('aviso-entrar').hidden = false;
+    }
+    document.body.dataset.tela = 'entrar';
+    return;
+  }
+  eu = usuario;
+  $('eu').textContent = eu.nome;
+  banco.aoSair(() => { if (!ativa) location.reload(); });
+  // Volta para o link que a pessoa abriu antes do login e tira o código do endereço.
+  const destino = sessionStorage.getItem('tilibra-destino');
+  sessionStorage.removeItem('tilibra-destino');
+  if (location.search || destino) history.replaceState(null, '', location.pathname + (destino ?? location.hash));
+
+  fila = new Fila({ usuario: eu.id, tabelas: ['tilibra_reunioes', 'tilibra_falas'], enviar: banco.enviar, aoMudar: mostrarSalvo });
+  window.addEventListener('online', () => fila.esvaziar());
+  await fila.esvaziar();
+  try {
+    await atualizarListas();
+  } catch {
+    document.body.dataset.tela = 'inicio';
+    avisar('Não consegui carregar as reuniões. Confira a internet e recarregue a página.');
+    return;
+  }
+  seguirEndereco();
+  document.addEventListener('visibilitychange', async () => {
+    if (document.visibilityState !== 'visible') return;
+    await atualizarListas().then(() => { mostrarPastas(); if (!aberta) mostrarInicio(); }, () => {});
+  });
+}
+iniciar();

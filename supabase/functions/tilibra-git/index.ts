@@ -1,0 +1,63 @@
+// Grava uma reunião em .md no repositório privado de notas.
+// Lê com o login de quem chamou (as permissões do banco valem) e só aceita o dono da reunião.
+// Segredo usado: TILIBRA_GITHUB_TOKEN, uma chave que só acessa o repositório de notas.
+import { createClient } from 'jsr:@supabase/supabase-js@2';
+import { gravar } from './git.js';
+import { paraMarkdown } from './nota.js';
+
+const REPOSITORIO = 'ExpDevDella/tilibra-notas';
+const ORIGENS = ['https://expdevdella.github.io', 'http://localhost:5600'];
+
+Deno.serve(async (req: Request) => {
+  const origem = req.headers.get('Origin') ?? '';
+  const cabecalhos = {
+    'Access-Control-Allow-Origin': ORIGENS.includes(origem) ? origem : ORIGENS[0],
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Vary': 'Origin',
+    'Content-Type': 'application/json',
+  };
+  const responder = (status: number, corpo: unknown) => new Response(JSON.stringify(corpo), { status, headers: cabecalhos });
+  if (req.method === 'OPTIONS') return new Response(null, { headers: cabecalhos });
+  if (req.method !== 'POST') return responder(405, { erro: 'metodo' });
+
+  try {
+    const url = Deno.env.get('SUPABASE_URL')!;
+    const autorizacao = req.headers.get('Authorization') ?? '';
+    const banco = createClient(url, Deno.env.get('SUPABASE_ANON_KEY')!, { global: { headers: { Authorization: autorizacao } }, auth: { persistSession: false } });
+    const { data: { user } } = await banco.auth.getUser(autorizacao.replace(/^Bearer /i, ''));
+    if (!user) return responder(401, { erro: 'sem_login' });
+
+    const { reuniao: id } = await req.json().catch(() => ({}));
+    if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/i.test(id)) return responder(400, { erro: 'pedido' });
+    const { data: reuniao, error } = await banco.from('tilibra_reunioes').select('*, evento:tilibra_eventos(nome)').eq('id', id).maybeSingle();
+    if (error) throw error;
+    if (!reuniao) return responder(404, { erro: 'nao_existe' });
+    if (reuniao.dono !== user.id) return responder(403, { erro: 'nao_e_dono' });
+
+    const token = Deno.env.get('TILIBRA_GITHUB_TOKEN');
+    if (!token) return responder(503, { erro: 'sem_chave' });
+
+    // O Supabase devolve no máximo 1000 linhas por vez.
+    const falas = [];
+    for (let de = 0; ; de += 1000) {
+      const r = await banco.from('tilibra_falas').select('inicio, texto, pessoa').eq('reuniao_id', id).order('inicio').order('id').range(de, de + 999);
+      if (r.error) throw r.error;
+      falas.push(...r.data);
+      if (r.data.length < 1000) break;
+    }
+
+    const caminho = `${reuniao.evento.nome}/${reuniao.nome}.md`;
+    const marcos = reuniao.marcos.length ? reuniao.marcos : [{ audio: 0, relogio: Date.parse(reuniao.criada_em) }];
+    const texto = paraMarkdown({ evento: reuniao.evento.nome, reuniao: reuniao.nome, falas, marcos, nomes: reuniao.nomes });
+    await gravar({ repositorio: REPOSITORIO, token, caminho, anterior: reuniao.arquivo, texto });
+
+    const servico = createClient(url, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+    const salva_em = new Date().toISOString();
+    const r = await servico.from('tilibra_reunioes').update({ arquivo: caminho, salva_em }).eq('id', id);
+    if (r.error) throw r.error;
+    return responder(200, { arquivo: caminho, salva_em });
+  } catch (e) {
+    console.error(e);
+    return responder(502, { erro: 'falhou' });
+  }
+});
