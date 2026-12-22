@@ -2,7 +2,18 @@
 const dois = (n) => String(n).padStart(2, '0');
 
 export const cronometro = (s) => `${dois(Math.floor(s / 3600))}:${dois(Math.floor(s / 60) % 60)}:${dois(Math.floor(s) % 60)}`;
-export const horaMinuto = (d) => `${dois(d.getHours())}:${dois(d.getMinutes())}`;
+
+// Horário de Brasília sempre: o mesmo arquivo é gerado no navegador e no servidor, que roda em UTC.
+const formato = new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo', dateStyle: 'short', timeStyle: 'short' });
+const dataHora = (d) => formato.format(d).split(' ');
+export const horaMinuto = (d) => dataHora(d)[1];
+export const dataDe = (d) => dataHora(d)[0];
+
+/** O nome vira pasta ou arquivo no Git e no Obsidian. A mesma regra está no banco (tilibra_nome_valido). */
+export const nomeValido = (nome) => nome === nome.trim() && nome.length > 0 && nome.length <= 80 && !/[/\\:*?"<>|#^[\]\p{Cc}]|^\.|\.$/u.test(nome);
+
+/** nomes: { "0": "Ana" }. Sem nome, a voz é "Pessoa N". */
+export const nomeDaVoz = (nomes, pessoa) => (nomes?.[pessoa] ?? '').trim() || `Pessoa ${pessoa + 1}`;
 
 /** Horário do relógio de um instante da gravação. marcos: [{ audio, relogio }], um a cada início ou retomada. */
 export function relogioDe(marcos, segundos) {
@@ -11,20 +22,20 @@ export function relogioDe(marcos, segundos) {
   return new Date(m.relogio + (segundos - m.audio) * 1000);
 }
 
-/** Texto do arquivo .md. falas: [{ inicio, texto, pessoa }]; nomeDe(pessoa) devolve o nome. */
-export function paraMarkdown({ evento, reuniao, falas, marcos, nomeDe }) {
+/** Texto do arquivo .md. falas: [{ inicio, texto, pessoa }]; nomes: { "0": "Ana" }. */
+export function paraMarkdown({ evento, reuniao, falas, marcos, nomes: vozes }) {
   const d = new Date(marcos[0].relogio);
   const texto = (s) => JSON.stringify(s);
-  const nomes = [...new Set(falas.map((f) => nomeDe(f.pessoa)))];
+  const nomes = [...new Set(falas.map((f) => nomeDaVoz(vozes, f.pessoa)))];
   const topo = [
     '---',
     `evento: ${texto(evento)}`,
     `reuniao: ${texto(reuniao)}`,
-    `data: ${d.getFullYear()}-${dois(d.getMonth() + 1)}-${dois(d.getDate())}`,
+    `data: ${dataDe(d)}`,
     `inicio: "${horaMinuto(d)}"`,
     `pessoas: [${nomes.map(texto).join(', ')}]`,
     '---',
   ].join('\n');
-  const corpo = falas.map((f) => `**${horaMinuto(relogioDe(marcos, f.inicio))}** \`${cronometro(f.inicio)}\` **${nomeDe(f.pessoa)}:** ${f.texto}`);
+  const corpo = falas.map((f) => `**${horaMinuto(relogioDe(marcos, f.inicio))}** \`${cronometro(f.inicio)}\` **${nomeDaVoz(vozes, f.pessoa)}:** ${f.texto}`);
   return [topo, ...corpo].join('\n\n') + '\n';
 }

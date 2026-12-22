@@ -7,3 +7,4 @@
 | pyannote segmentation 3.0 (convertido para ONNX pelo projeto sherpa-onnx) | pyannote | MIT, em `modelos/LICENSE-pyannote.txt` |
 | Silero VAD | Silero Team | MIT |
 | ONNX Runtime Web | Microsoft | MIT |
+| supabase-js | Supabase | MIT |

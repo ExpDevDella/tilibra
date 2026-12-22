@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cronometro, paraMarkdown, relogioDe } from '../site/nota.js';
+import { readFileSync } from 'node:fs';
+import { Fila } from '../site/fila.js';
+import { cronometro, nomeValido, paraMarkdown, relogioDe } from '../site/nota.js';
+import { casarRevisao } from '../site/revisao.js';
+import { codigoDoGit, gravar } from '../supabase/functions/tilibra-git/git.js';
 import { juntarPalavras, lerVocabulario } from '../site/motor/transcritor.js';
 import { repartir } from '../site/motor/falas.js';
 import { Pessoas, reagrupar } from '../site/motor/vozes.js';
@@ -22,10 +26,10 @@ test('relógio pula o tempo em pausa', () => {
 });
 
 test('markdown leva horário, pessoa e texto', () => {
-  const inicio = new Date(2026, 11, 22, 14, 20, 0).getTime();
+  const inicio = Date.parse('2026-12-22T17:20:00Z');
   const md = paraMarkdown({
     evento: 'Evento "1"', reuniao: 'Reunião 1', marcos: [{ audio: 0, relogio: inicio }],
-    falas: [{ inicio: 698, texto: 'Bom dia.', pessoa: 0 }], nomeDe: () => 'Ana',
+    falas: [{ inicio: 698, texto: 'Bom dia.', pessoa: 0 }], nomes: { 0: 'Ana' },
   });
   assert.match(md, /^---\nevento: "Evento \\"1\\""\n/);
   assert.match(md, /data: 2026-12-22\ninicio: "14:20"\npessoas: \["Ana"\]/);
@@ -99,4 +103,86 @@ test('características têm o formato que os modelos esperam', () => {
   const voz = fbankVoz(x);
   assert.deepEqual([voz.quadros, voz.dados.length], [98, 7840]);
   assert.ok([...mel.dados, ...voz.dados].every(Number.isFinite));
+});
+
+test('a função do Git leva a mesma versão do formato da nota', () => {
+  const ler = (p) => readFileSync(new URL(p, import.meta.url), 'utf8');
+  assert.equal(ler('../supabase/functions/tilibra-git/nota.js'), ler('../site/nota.js'), 'rode npm run vendor');
+});
+
+test('nome de pasta e reunião serve como arquivo', () => {
+  for (const n of ['Evento 1', 'Reunião de São João', 'Ação & cia (2026)', 'v1.2 final']) assert.ok(nomeValido(n), n);
+  for (const n of ['', ' x', 'x ', 'a/b', '../x', '.git', 'fim.', 'a:b', 'a\\b', 'a#b', '[x]', 'a\nb', 'x'.repeat(81)]) assert.ok(!nomeValido(n), JSON.stringify(n));
+});
+
+test('revisão mantém os nomes já dados e o que foi corrigido à mão', () => {
+  const f = (pessoa, corrigida = false) => ({ pessoa, corrigida });
+  assert.deepEqual(casarRevisao([f(0), f(1), f(0), f(1)], [1, 0, 1, 0]), [0, 1, 0, 1]);
+  assert.deepEqual(casarRevisao([f(0), f(1), f(2), f(0)], [0, 1, 0, 0]), [0, 1, 0, 0]);
+  assert.deepEqual(casarRevisao([f(0), f(5, true)], [0, 0]), [0, 5]);
+});
+
+function guarda() {
+  const m = new Map();
+  return { get length() { return m.size; }, key: (i) => [...m.keys()][i], getItem: (k) => m.get(k) ?? null, setItem: (k, v) => m.set(k, v), removeItem: (k) => m.delete(k) };
+}
+
+test('fila guarda sem internet, tenta de novo e junta mudanças da mesma linha', async () => {
+  let fora = true;
+  const banco = {};
+  const esperas = [];
+  const opcoes = {
+    usuario: 'a', tabelas: ['reunioes', 'falas'], guarda: guarda(), esperar: (fn) => esperas.push(fn),
+    enviar: async (t, linhas) => { if (fora) throw new Error('sem rede'); for (const l of linhas) banco[`${t}:${l.id}`] = { ...banco[`${t}:${l.id}`], ...l }; },
+  };
+  const fila = new Fila(opcoes);
+  fila.por('falas', { id: '1', texto: 'oi', pessoa: 0 });
+  fila.por('falas', { id: '1', pessoa: 2 });
+  assert.equal(await fila.esvaziar(), false);
+  assert.equal(esperas.length, 1);
+  // Fechou a página e abriu de novo.
+  const outra = new Fila(opcoes);
+  assert.equal(outra.pendentes, 1);
+  fora = false;
+  assert.equal(await outra.esvaziar(), true);
+  assert.deepEqual(banco['falas:1'], { id: '1', texto: 'oi', pessoa: 2 });
+  assert.equal(new Fila({ ...opcoes, usuario: 'b' }).pendentes, 0);
+});
+
+test('mudança feita durante o envio não se perde', async () => {
+  const enviados = [];
+  const fila = new Fila({ usuario: 'a', tabelas: ['falas'], guarda: guarda(), enviar: async (_t, l) => { enviados.push(l[0].pessoa); if (enviados.length === 1) fila.por('falas', { id: '1', pessoa: 9 }); } });
+  fila.por('falas', { id: '1', pessoa: 1 });
+  assert.equal(await fila.esvaziar(), true);
+  assert.deepEqual(enviados, [1, 9]);
+});
+
+function githubFalso(arquivos, conflitos = 0) {
+  const pedidos = [];
+  const buscar = async (url, { method = 'GET', body } = {}) => {
+    const caminho = decodeURIComponent(url.split('/contents/')[1]);
+    const dados = body && JSON.parse(body);
+    if (method !== 'GET') pedidos.push(`${method} ${caminho}`);
+    const r = (status, corpo = {}) => new Response(JSON.stringify(corpo), { status });
+    if (method === 'GET') return caminho in arquivos ? r(200, { sha: await codigoDoGit(Buffer.from(arquivos[caminho])) }) : r(404);
+    if (conflitos-- > 0) return r(409);
+    if (method === 'DELETE') delete arquivos[caminho];
+    else arquivos[caminho] = Buffer.from(dados.content, 'base64').toString();
+    return r(200);
+  };
+  return { arquivos, pedidos, buscar };
+}
+
+test('Git: cria, não repete igual, renomeia e insiste no conflito', async () => {
+  assert.equal(await codigoDoGit(Buffer.from('hello\n')), 'ce013625030ba8dba906f756967f9e9ca394464a');
+  const g = githubFalso({}, 1);
+  const base = { repositorio: 'x/y', token: 't', buscar: g.buscar };
+  await gravar({ ...base, caminho: 'Evento 1/Reunião 1.md', texto: 'olá ção' });
+  assert.deepEqual(g.arquivos, { 'Evento 1/Reunião 1.md': 'olá ção' });
+  g.pedidos.length = 0;
+  await gravar({ ...base, caminho: 'Evento 1/Reunião 1.md', anterior: 'Evento 1/Reunião 1.md', texto: 'olá ção' });
+  assert.deepEqual(g.pedidos, []);
+  await gravar({ ...base, caminho: 'Evento 1/Kickoff.md', anterior: 'Evento 1/Reunião 1.md', texto: 'novo' });
+  assert.deepEqual(g.arquivos, { 'Evento 1/Kickoff.md': 'novo' });
+  await assert.rejects(gravar({ ...base, buscar: async () => new Response('{"message":"Bad credentials"}', { status: 401 }), caminho: 'a.md', texto: '' }), /401/);
 });

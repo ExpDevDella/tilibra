@@ -68,10 +68,16 @@ function comecar() {
 async function transcreverProximo() {
   const trecho = trechos.shift();
   const t0 = performance.now();
-  const novas = await motor.processar(trecho);
+  let novas;
+  try {
+    novas = await motor.processar(trecho).catch(() => motor.processar(trecho));
+  } catch (e) {
+    enviar('perdido', { inicio: trecho.inicio, mensagem: e?.message ?? String(e) });
+    return;
+  }
   for (const f of novas) {
-    const id = falas.push(f) - 1;
-    enviar('fala', { fala: { id, inicio: f.inicio, texto: f.texto, pessoa: f.pessoa } });
+    falas.push(f);
+    enviar('fala', { fala: { inicio: f.inicio, texto: f.texto, pessoa: f.pessoa } });
   }
   enviar('ritmo', { segundos: (performance.now() - t0) / 1000, audio: trecho.audio.length / 16000, espera: trechos.length });
 }
@@ -83,7 +89,7 @@ async function encerrar() {
 }
 
 const acoes = {
-  carregar,
+  carregar: () => carregar().catch((e) => enviar('sem-preparo', { mensagem: e?.message ?? String(e) })),
   comecar,
   audio: ({ amostras }) => escuta.ouvir(amostras),
   pausar: () => escuta.encerrar(),
